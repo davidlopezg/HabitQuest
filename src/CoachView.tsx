@@ -1136,16 +1136,14 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       {/* Cajón: hábitos candidatos (capturar sin decidir) */}
       <InboxCard
         items={pendingInbox(cs)}
-        goals={activeGoals}
-        defaultGoalId={activeGoals.length === 1 ? activeGoals[0].id : undefined}
         onAdd={(text) => setCs((prev) => addToInbox(prev, text))}
-        onPromote={(itemId, goalId) => {
+        onPromote={(itemId) => {
           setCs((prev) => {
-            const next = promoteInboxItem(prev, itemId, goalId, today);
+            const next = promoteInboxItem(prev, itemId, undefined, today);
             const ck = next.checkins.find((c) => c.date === today);
             return ck ? rebuildPlan(next, ck) : next;
           });
-          setNotice({ icon: '🌱', text: 'Añadido a tu plan. Empieza en su versión mínima.' });
+          setNotice({ icon: '🌱', text: 'Hábito independiente añadido a tu plan. Empieza en su versión mínima.' });
         }}
         onDrop={(itemId) => setCs((prev) => dropInboxItem(prev, itemId))}
       />
