@@ -390,10 +390,10 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       if (remote?.state) {
         try {
           const rs = remote.state as Partial<CoachState>;
-          if (Array.isArray(rs.goals) && rs.goals.length > 0 && cs.goals.length === 0) {
+          if (((Array.isArray(rs.goals) && rs.goals.length > 0) || (Array.isArray(rs.behaviors) && rs.behaviors.length > 0)) && cs.behaviors.length === 0) {
             // Adoptamos remoto.
             setCs((prev) => {
-              const merged = { ...prev, ...(rs as CoachState) };
+              const merged = migrateIndependentHabits({ ...prev, ...(rs as CoachState) });
               try { localStorage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
               return merged;
             });
