@@ -59,8 +59,9 @@ export function planDay({ state, checkin, forceMode }: PlanInput): DayPlan {
   const isActive = (b: Behavior): boolean => {
     if (!b.enabled || b.status === 'paused' || b.status === 'completed') return false;
     // Legacy habits inherit their former goal's status until migrated explicitly.
-    if (b.goalId) return goalsById.get(b.goalId)?.status === 'active' && b.status !== 'paused';
-    return b.status !== 'paused' && b.status !== 'completed';
+    if (b.status) return b.status === 'active';
+    if (b.goalId) return goalsById.get(b.goalId)?.status === 'active';
+    return true;
   };
   const candidates = state.behaviors
     .filter((b) => isActive(b) && scheduledOn(state.logs, b, date))
