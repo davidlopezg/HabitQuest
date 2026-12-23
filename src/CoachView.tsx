@@ -497,7 +497,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
   // tener la respuesta real.
   const phase: 'loading' | 'onboarding' | 'checkin' | 'plan' = !hydrated || !remoteResolved
     ? 'loading'
-    : visibleBehaviors.length === 0
+    : visibleBehaviors.length === 0 && activeGoals.length === 0
       ? 'onboarding'
       : !checkinToday
         ? 'checkin'
@@ -646,7 +646,18 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     const text = raw.trim();
     if (!text) return;
     const outcome = decompose(text, today);
-    let next = applyDecomposed(cs, outcome);
+    const enrichedOutcome = {
+      ...outcome,
+      behaviors: outcome.behaviors.map((b, index) => ({
+        ...b,
+        status: 'active' as const,
+        description: outcome.goal.raw,
+        area: outcome.goal.area,
+        detail: outcome.goal.detail ?? '',
+        pipeline: index === 0 ? [...outcome.goal.pipeline] : [],
+      })),
+    };
+    let next = applyDecomposed(cs, enrichedOutcome);
     next = { ...next, plans: {} };
 
     // Migración única: sumar el progreso del modo manual (v1) al coach.
@@ -683,7 +694,18 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     const text = raw.trim();
     if (!text) return;
     const outcome = decompose(text, today);
-    let next = applyDecomposed(cs, outcome);
+    const enrichedOutcome = {
+      ...outcome,
+      behaviors: outcome.behaviors.map((b, index) => ({
+        ...b,
+        status: 'active' as const,
+        description: outcome.goal.raw,
+        area: outcome.goal.area,
+        detail: outcome.goal.detail ?? '',
+        pipeline: index === 0 ? [...outcome.goal.pipeline] : [],
+      })),
+    };
+    let next = applyDecomposed(cs, enrichedOutcome);
     if (checkinToday) {
       next = rebuildPlan(next, checkinToday);
     }
