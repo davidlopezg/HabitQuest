@@ -27,6 +27,7 @@ export function migrateIndependentHabits(state: CoachState): CoachState {
       ...behavior,
       status,
       description: behavior.description ?? legacyGoal?.raw ?? behavior.name,
+      outcome: behavior.outcome ?? legacyGoal?.title ?? behavior.name,
       area: behavior.area ?? legacyGoal?.area ?? behavior.category,
       detail: behavior.detail ?? legacyGoal?.detail ?? '',
       // La cola era del Goal. Se transfiere una sola vez para no duplicarla
@@ -36,6 +37,7 @@ export function migrateIndependentHabits(state: CoachState): CoachState {
     if (
       next.status !== behavior.status ||
       next.description !== behavior.description ||
+      next.outcome !== behavior.outcome ||
       next.area !== behavior.area ||
       next.detail !== behavior.detail ||
       JSON.stringify(next.pipeline) !== JSON.stringify(behavior.pipeline)
