@@ -1000,7 +1000,16 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
           />
         )}
         <CheckinScreen
-          goals={activeGoals}
+          goals={allBehaviors.map((b) => ({
+            id: b.id,
+            raw: b.description ?? b.name,
+            title: b.name,
+            area: b.area ?? b.category,
+            createdAt: b.introducedAt,
+            status: 'active' as const,
+            pipeline: b.pipeline ?? [],
+            detail: b.detail,
+          }))}
           behaviors={allBehaviors}
           showIntro={showIntro}
           onSubmitted={submitCheckin}
@@ -1862,7 +1871,7 @@ function CheckinScreen({
       {showIntro && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="rpg-card p-5 border-l-4 border-l-cyan-400">
           <p className="font-heading font-bold text-lg">
-            {goals.length === 1 ? `Objetivo: ${goals[0].title}` : `Tus objetivos (${goals.length})`}
+            {goals.length === 1 ? `Hábito: ${goals[0].title}` : `Tus hábitos (${goals.length})`}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {behaviors.map((b) => (
