@@ -849,6 +849,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       templateId: t.id,
       name: t.name,
       description: t.name,
+      outcome: source.outcome ?? source.name,
       area: source.area ?? source.category,
       detail: source.detail ?? '',
       pipeline: source.pipeline.slice(1),
@@ -2241,7 +2242,7 @@ function behaviorsEqual(a: Behavior[], b: Behavior[]): boolean {
     const x = a[i];
     const y = b[i];
     if (x.id !== y.id) return false;
-    if (x.name !== y.name || x.description !== y.description || x.area !== y.area || x.detail !== y.detail) return false;
+    if (x.name !== y.name || x.description !== y.description || x.outcome !== y.outcome || x.area !== y.area || x.detail !== y.detail) return false;
     if (x.status !== y.status || x.durationDays !== y.durationDays) return false;
     if (JSON.stringify(x.pipeline ?? []) !== JSON.stringify(y.pipeline ?? [])) return false;
     if (x.startMinute !== y.startMinute) return false;
