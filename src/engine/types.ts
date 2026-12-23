@@ -95,6 +95,8 @@ export interface Behavior {
   durationDays?: number;
   /** Contexto antes guardado en Goal; ahora pertenece al hábito. */
   description?: string;
+  /** Resultado amplio que antes se guardaba en Goal.title. */
+  outcome?: string;
   area?: string;
   detail?: string;
   /** Siguientes hábitos sugeridos, antes almacenados en Goal.pipeline. */
