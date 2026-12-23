@@ -106,7 +106,7 @@ test('ai: "qué has aprendido" sin datos → pide tiempo; con datos → insights
   assert.ok(withData.includes('consolidado') || withData.includes('Consolidado'));
 });
 
-test('ai: el contexto enviado al LLM resume objetivo, hábitos y plan', () => {
+test('ai: el contexto enviado al LLM resume el resultado de cada hábito y su plan', () => {
   const state = readyState(today);
   const ctx = summarizeState(state, today);
   assert.ok(ctx.includes('Ponerse en forma'));
