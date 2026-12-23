@@ -1030,8 +1030,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
             <p className="text-[11px] uppercase tracking-wider text-rpg-text-secondary">
               {WEEKDAY_ES[weekdayOf(today)]} · {today.split('-').reverse().join('/')}
             </p>
-            {activeGoals.length === 1 ? (
-              <h1 className="font-heading font-bold text-xl">{activeGoals[0].title}</h1>
+            {allBehaviors.length === 1 ? (
+              <h1 className="font-heading font-bold text-xl">{allBehaviors[0].name}</h1>
             ) : (
               <h1 className="font-heading font-bold text-xl">Tus hábitos</h1>
             )}
@@ -1321,7 +1321,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
         {detailGoal && (
           <GoalDetailOverlay
             goal={detailGoal}
-            behaviors={cs.behaviors.filter((b) => b.enabled && b.goalId === detailGoal.id)}
+            behaviors={cs.behaviors.filter((b) => b.enabled && b.id === detailGoal.id)}
             logs={cs.logs}
             counters={cs.counters}
             today={today}
