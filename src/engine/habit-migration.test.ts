@@ -8,7 +8,7 @@ test('migración independiente: hereda estado de Goal y conserva historial', () 
   const state = emptyState();
   state.version = 3;
   state.goals = [
-    { id: 'g1', raw: 'leer', title: 'Leer', area: 'reading', createdAt: '2025-01-01', status: 'active', pipeline: [] },
+    { id: 'g1', raw: 'leer', title: 'Leer', area: 'reading', createdAt: '2025-01-01', status: 'active', pipeline: ['strength'], detail: 'contexto importante' },
     { id: 'g2', raw: 'caminar', title: 'Caminar', area: 'fitness', createdAt: '2025-01-01', status: 'paused', pipeline: [] },
     { id: 'g3', raw: 'dormir', title: 'Dormir', area: 'sleep', createdAt: '2025-01-01', status: 'achieved', pipeline: [] },
   ];
@@ -22,7 +22,12 @@ test('migración independiente: hereda estado de Goal y conserva historial', () 
   assert.deepEqual(migrated.behaviors.map((h) => h.status), ['active', 'paused', 'completed']);
   assert.equal(migrated.behaviors[0].goalId, 'g1');
   assert.equal(migrated.logs.length, 1);
-  assert.equal(migrated.version, 4);
+  assert.equal(migrated.version, 5);
+  assert.equal(migrated.behaviors[0].description, 'leer');
+  assert.equal(migrated.behaviors[0].area, 'reading');
+  assert.equal(migrated.behaviors[0].detail, 'contexto importante');
+  assert.deepEqual(migrated.behaviors[0].pipeline, ['strength']);
+  assert.deepEqual(migrated.behaviors[1].pipeline, []);
   assert.equal(migrateIndependentHabits(migrated), migrated, 'segunda migración no cambia nada');
 });
 
