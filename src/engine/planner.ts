@@ -55,21 +55,16 @@ export function planDay({ state, checkin, forceMode }: PlanInput): DayPlan {
   const budget = dailyBudgetMinutes(mode, checkin);
   const date = checkin.date;
 
-  const activeGoals = state.goals.filter((g) => g.status === 'active');
+  const goalsById = new Map(state.goals.map((goal) => [goal.id, goal]));
+  const isActive = (b: Behavior): boolean => {
+    if (!b.enabled || b.status === 'paused' || b.status === 'completed') return false;
+    // Legacy habits inherit their former goal's status until migrated explicitly.
+    if (b.goalId) return goalsById.get(b.goalId)?.status === 'active' && b.status !== 'paused';
+    return b.status !== 'paused' && b.status !== 'completed';
+  };
   const candidates = state.behaviors
-    .filter(
-      (b) =>
-        b.enabled &&
-        activeGoals.some((g) => g.id === b.goalId) &&
-        scheduledOn(state.logs, b, date),
-    )
-    .sort(
-      (a, b) =>
-        activeGoals.findIndex((g) => g.id === a.goalId) -
-          activeGoals.findIndex((g) => g.id === b.goalId) ||
-        a.order - b.order ||
-        a.introducedAt.localeCompare(b.introducedAt),
-    );
+    .filter((b) => isActive(b) && scheduledOn(state.logs, b, date))
+    .sort((a, b) => a.order - b.order || a.introducedAt.localeCompare(b.introducedAt));
 
   if (candidates.length === 0) {
     return {
