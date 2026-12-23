@@ -499,9 +499,11 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     ? 'loading'
     : visibleBehaviors.length === 0 && activeGoals.length === 0
       ? 'onboarding'
-      : !checkinToday
-        ? 'checkin'
-        : 'plan';
+      : allBehaviors.length === 0
+        ? 'plan' // si todos están pausados/completados, deja visible la lista para reactivarlos
+        : !checkinToday
+          ? 'checkin'
+          : 'plan';
 
   // ---------- Briefing matutino ----------
   // Se muestra una vez al día, al abrir la app (fase de check-in): el motor
