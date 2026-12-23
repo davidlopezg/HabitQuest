@@ -286,7 +286,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
   const [chatOpen, setChatOpen] = useState(false);
   const [addGoalOpen, setAddGoalOpen] = useState(false);
   const [newGoalText, setNewGoalText] = useState('');
-  const [detailGoalId, setDetailGoalId] = useState<string | null>(null);
+  const [detailGoalId, setDetailGoalId] = useState<string | null>(null); // ID del hábito abierto
   const [insightsOpen, setInsightsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -432,11 +432,29 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
   const plan = cs.plans[today];
 
   const allBehaviors = useMemo(
-    () => cs.behaviors.filter((b) => b.enabled && activeGoals.some((g) => g.id === b.goalId)),
+    () => cs.behaviors.filter((b) =>
+      b.enabled &&
+      (b.status ? b.status === 'active' : !b.goalId || activeGoals.some((g) => g.id === b.goalId)),
+    ),
     [cs.behaviors, activeGoals],
   );
+  const visibleBehaviors = useMemo(
+    () => cs.behaviors.filter((b) => b.enabled && b.status !== 'completed'),
+    [cs.behaviors],
+  );
   const anyConsolidated = allBehaviors.some((b) => cs.counters.consolidated.includes(b.id));
-  const detailGoal = activeGoals.find((g) => g.id === detailGoalId) ?? null;
+  const selectedBehavior = cs.behaviors.find((b) => b.id === detailGoalId) ?? null;
+  const detailGoal: Goal | null = selectedBehavior ? {
+    id: selectedBehavior.id,
+    raw: selectedBehavior.description ?? selectedBehavior.name,
+    title: selectedBehavior.name,
+    outcome: selectedBehavior.outcome,
+    area: selectedBehavior.area ?? selectedBehavior.category,
+    createdAt: selectedBehavior.introducedAt,
+    status: selectedBehavior.status === 'paused' ? 'paused' : selectedBehavior.status === 'completed' ? 'achieved' : 'active',
+    pipeline: selectedBehavior.pipeline ?? [],
+    detail: selectedBehavior.detail ?? '',
+  } : null;
 
   // Insights deterministas del coach (se actualizan con cada día de uso).
   const insightsNow = useMemo(() => analyzePatterns(cs, { sinceDays: 28 }), [cs]);
@@ -480,11 +498,13 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
   // tener la respuesta real.
   const phase: 'loading' | 'onboarding' | 'checkin' | 'plan' = !hydrated || !remoteResolved
     ? 'loading'
-    : activeGoals.length === 0
+    : visibleBehaviors.length === 0 && activeGoals.length === 0
       ? 'onboarding'
-      : !checkinToday
-        ? 'checkin'
-        : 'plan';
+      : allBehaviors.length === 0
+        ? 'plan' // si todos están pausados/completados, deja visible la lista para reactivarlos
+        : !checkinToday
+          ? 'checkin'
+          : 'plan';
 
   // ---------- Briefing matutino ----------
   // Se muestra una vez al día, al abrir la app (fase de check-in): el motor
@@ -629,7 +649,18 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     const text = raw.trim();
     if (!text) return;
     const outcome = decompose(text, today);
-    let next = applyDecomposed(cs, outcome);
+    const enrichedOutcome = {
+      ...outcome,
+      behaviors: outcome.behaviors.map((b, index) => ({
+        ...b,
+        status: 'active' as const,
+        description: outcome.goal.raw,
+        area: outcome.goal.area,
+        detail: outcome.goal.detail ?? '',
+        pipeline: index === 0 ? [...outcome.goal.pipeline] : [],
+      })),
+    };
+    let next = applyDecomposed(cs, enrichedOutcome);
     next = { ...next, plans: {} };
 
     // Migración única: sumar el progreso del modo manual (v1) al coach.
@@ -666,7 +697,18 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     const text = raw.trim();
     if (!text) return;
     const outcome = decompose(text, today);
-    let next = applyDecomposed(cs, outcome);
+    const enrichedOutcome = {
+      ...outcome,
+      behaviors: outcome.behaviors.map((b, index) => ({
+        ...b,
+        status: 'active' as const,
+        description: outcome.goal.raw,
+        area: outcome.goal.area,
+        detail: outcome.goal.detail ?? '',
+        pipeline: index === 0 ? [...outcome.goal.pipeline] : [],
+      })),
+    };
+    let next = applyDecomposed(cs, enrichedOutcome);
     if (checkinToday) {
       next = rebuildPlan(next, checkinToday);
     }
@@ -798,22 +840,28 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     setNotice({ icon: '⭐', text: 'Prioridad de mañana puesta. Mañana solo tienes que ejecutarla.' });
   }
 
-  /** Introduce el siguiente hábito de la cola de UN objetivo concreto. */
-  function introduceNextBehavior(goalId: string) {
-    const g = cs.goals.find((x) => x.id === goalId);
-    if (!g || g.pipeline.length === 0) return;
-    const tplId = g.pipeline[0];
+  /** Introduce el siguiente hábito de la cola del hábito seleccionado. */
+  function introduceNextBehavior(behaviorId: string) {
+    const source = cs.behaviors.find((b) => b.id === behaviorId);
+    if (!source || !(source.pipeline?.length)) return;
+    const tplId = source.pipeline[0];
     const t = CATALOG.find((x) => x.id === tplId);
     if (!t) return;
     const newB: Behavior = {
-      id: `${g.id}__${tplId}`,
-      goalId: g.id,
+      id: `${source.id}__${tplId}`,
       templateId: t.id,
       name: t.name,
+      description: t.name,
+      outcome: source.outcome ?? source.name,
+      area: source.area ?? source.category,
+      detail: source.detail ?? '',
+      pipeline: source.pipeline.slice(1),
+      status: 'active',
+      goalId: undefined,
       icon: t.icon,
       category: t.category,
       enabled: true,
-      order: cs.behaviors.filter((b) => b.goalId === g.id).length,
+      order: cs.behaviors.length,
       introducedAt: today,
       currentLevel: 1,
       preferredSlots: t.slots,
@@ -823,10 +871,10 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     };
     let next: CoachState = {
       ...cs,
-      behaviors: [...cs.behaviors, newB],
-      goals: cs.goals.map((x) =>
-        x.id === g.id ? { ...x, pipeline: x.pipeline.slice(1) } : x,
-      ),
+      behaviors: [
+        ...cs.behaviors.map((b) => b.id === source.id ? { ...b, pipeline: [] } : b),
+        newB,
+      ],
     };
     // Replanificar hoy conservando lo ya hecho si hay check-in.
     if (checkinToday) {
@@ -891,22 +939,23 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     });
   }
 
-  /** Elimina un objetivo y todo lo asociado (motor). */
-  function deleteGoal(goalId: string) {
-    let s = removeGoal(cs, goalId);
+  /** Completa un hábito sin borrar sus registros ni métricas históricas. */
+  function deleteGoal(behaviorId: string) {
+    let s: CoachState = {
+      ...cs,
+      behaviors: cs.behaviors.map((b) => b.id === behaviorId ? { ...b, status: 'completed' } : b),
+    };
     const ck = s.checkins.find((c) => c.date === today);
     if (ck) s = rebuildPlan(s, ck);
     setCs(s);
     setDetailGoalId(null);
-    setNotice({ icon: '🗑️', text: 'Objetivo eliminado. Puedes crear otro cuando quieras.' });
+    setNotice({ icon: '🏁', text: 'Hábito completado. Su historial se conserva.' });
   }
 
-  /** Primera hora de ejecución del día para un objetivo (orden de la tarjeta).
-   *  Lee del Behavior (no del plan) para que siempre refleje la hora que el
-   *  usuario acaba de editar, sin esperar a que el plan se regenere. */
+  /** Primera hora de ejecución del día para ordenar la lista de hábitos. */
   function goalHourOf(goalId: string): number {
     const mins = cs.behaviors
-      .filter((b) => b.enabled && b.goalId === goalId)
+      .filter((b) => b.enabled && b.id === goalId)
       .map((b) => {
         // Prioridad al startMinute explícito del Behavior.
         if (b.startMinute !== undefined) return b.startMinute;
@@ -918,7 +967,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       });
     return mins.length > 0 ? Math.min(...mins) : Infinity;
   }
-  const orderedGoals = [...activeGoals].sort((a, b) => goalHourOf(a.id) - goalHourOf(b.id));
+  const orderedGoals = [...visibleBehaviors].sort((a, b) => goalHourOf(a.id) - goalHourOf(b.id));
 
   // ---------- render por fase ----------
 
@@ -955,7 +1004,16 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
           />
         )}
         <CheckinScreen
-          goals={activeGoals}
+          goals={allBehaviors.map((b) => ({
+            id: b.id,
+            raw: b.description ?? b.name,
+            title: b.name,
+            area: b.area ?? b.category,
+            createdAt: b.introducedAt,
+            status: 'active' as const,
+            pipeline: b.pipeline ?? [],
+            detail: b.detail,
+          }))}
           behaviors={allBehaviors}
           showIntro={showIntro}
           onSubmitted={submitCheckin}
@@ -975,10 +1033,10 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
             <p className="text-[11px] uppercase tracking-wider text-rpg-text-secondary">
               {WEEKDAY_ES[weekdayOf(today)]} · {today.split('-').reverse().join('/')}
             </p>
-            {activeGoals.length === 1 ? (
-              <h1 className="font-heading font-bold text-xl">{activeGoals[0].title}</h1>
+            {allBehaviors.length === 1 ? (
+              <h1 className="font-heading font-bold text-xl">{allBehaviors[0].name}</h1>
             ) : (
-              <h1 className="font-heading font-bold text-xl">Tus objetivos</h1>
+              <h1 className="font-heading font-bold text-xl">Tus hábitos</h1>
             )}
           </div>
           <div className="flex gap-2">
@@ -1073,64 +1131,54 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
         </section>
       )}
 
-      {/* Tus objetivos — acceso a las fases de cada uno */}
+      {/* Hábitos: unidad principal de gestión, configuración y seguimiento */}
       <section className="rpg-card p-4">
         <div className="flex items-center justify-between mb-2">
-          <h3 className="font-heading font-bold text-sm">🎯 Tus objetivos</h3>
-          <span className="text-[10px] text-rpg-text-secondary">{activeGoals.length}/3 en curso</span>
+          <h3 className="font-heading font-bold text-sm">🌱 Mis hábitos</h3>
+          <span className="text-[10px] text-rpg-text-secondary">{allBehaviors.length} activos</span>
         </div>
         <div className="space-y-2">
-          {orderedGoals.map((g) => {
-            const gb = allBehaviors.filter((b) => b.goalId === g.id);
-            const gConsolidated = gb.some((b) => cs.counters.consolidated.includes(b.id));
-            const hour = goalHourOf(g.id);
-            const goalItems = plan?.items.filter((i) => i.goalId === g.id) ?? [];
-            const gDone = goalItems.filter((i) => i.status === 'done_full' || i.status === 'done_minimal').length;
-            const gTotal = goalItems.length;
+          {orderedGoals.map((b) => {
+            const consolidated = cs.counters.consolidated.includes(b.id);
+            const item = plan?.items.find((i) => i.behaviorId === b.id);
+            const done = item?.status === 'done_full' || item?.status === 'done_minimal';
+            const hour = goalHourOf(b.id);
             return (
               <button
-                key={g.id}
-                onClick={() => setDetailGoalId(g.id)}
+                key={b.id}
+                onClick={() => setDetailGoalId(b.id)}
                 className="w-full flex items-center gap-3 bg-black/20 rounded-xl px-3 py-3 text-left hover:bg-black/30 transition"
               >
-                <span className="text-2xl">🎯</span>
+                <span className="text-2xl">{b.icon}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-bold">
-                    {g.title}
-                    {gConsolidated && <span className="ml-1.5 text-[10px] text-green-400">🌱 base consolidada</span>}
+                    {b.name}
+                    {consolidated && <span className="ml-1.5 text-[10px] text-green-400">🌱 consolidado</span>}
+                    {b.status === 'paused' && <span className="ml-1.5 text-[10px] text-amber-300">⏸ pausado</span>}
                   </span>
                   <span className="block text-[10px] text-rpg-text-secondary truncate mt-0.5">
-                    {gb.length > 0
-                      ? gb.map((b) => `${b.icon} ${b.name} · Nv${b.currentLevel}`).join('   ')
-                      : 'sin hábitos aún'}
-                    {g.pipeline.length > 0 ? `   +${g.pipeline.length} en cola` : ''}
-                    {gTotal > 0 && (
-                      <span className={`ml-1 ${gDone === gTotal ? 'text-green-400' : 'text-rpg-text-secondary'}`}>
-                        {`   ✅ hoy ${gDone}/${gTotal}`}
-                      </span>
-                    )}
+                    Nivel {b.currentLevel} · {b.schedule?.type === 'weekly' ? `${b.schedule.timesPerWeek ?? 3}×/semana` : b.schedule?.type === 'days' ? 'Días seleccionados' : 'Diario'}
+                    {b.durationDays ? ` · ${b.durationDays} días` : ''}
+                    {done ? ' · ✅ hoy' : item ? ' · pendiente hoy' : ''}
                   </span>
                 </span>
                 <span className="flex items-center gap-2 shrink-0">
-                  {Number.isFinite(hour) && (
-                    <span className="text-[10px] px-2 py-1 rounded-full bg-white/5 text-rpg-text-secondary font-semibold">
-                      🕐 {toHHMM(hour)}
-                    </span>
-                  )}
+                  {Number.isFinite(hour) && <span className="text-[10px] px-2 py-1 rounded-full bg-white/5 text-rpg-text-secondary font-semibold">🕐 {toHHMM(hour)}</span>}
                   <span className="text-cyan-400 text-xl font-bold">›</span>
                 </span>
               </button>
             );
           })}
+          {orderedGoals.length === 0 && <p className="text-xs text-rpg-text-secondary py-3">Aún no tienes hábitos activos. Añade el primero.</p>}
         </div>
         <button
           onClick={() => setAddGoalOpen(true)}
           className="mt-2 w-full py-2 rounded-xl text-sm font-semibold text-cyan-300 bg-white/5 border border-dashed border-cyan-400/40"
         >
-          ＋ Añadir objetivo
+          ＋ Añadir hábito
         </button>
         <p className="mt-2 text-[10px] text-rpg-text-secondary">
-          Ordenados por la hora de ejecución de hoy · toca un objetivo para ver sus fases, niveles y adherencia.
+          Cada tarjeta abre la configuración completa: fases, duración, frecuencia, horario, progresión y estrategias.
         </p>
       </section>
 
@@ -1227,7 +1275,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
               onClick={(e) => e.stopPropagation()}
               className="rpg-card p-5 w-full max-w-sm"
             >
-              <h3 className="font-heading font-bold text-lg mb-1">🎯 Añadir objetivo</h3>
+              <h3 className="font-heading font-bold text-lg mb-1">🎯 Añadir hábito</h3>
               <p className="text-xs text-rpg-text-secondary mb-3">
                 ¿Qué más quieres conseguir?
               </p>
@@ -1271,12 +1319,12 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
         )}
       </AnimatePresence>
 
-      {/* Detalle de objetivo: fases y hábitos */}
+      {/* Configuración completa del hábito seleccionado */}
       <AnimatePresence>
         {detailGoal && (
           <GoalDetailOverlay
             goal={detailGoal}
-            behaviors={cs.behaviors.filter((b) => b.enabled && b.goalId === detailGoal.id)}
+            behaviors={cs.behaviors.filter((b) => b.enabled && b.id === detailGoal.id)}
             logs={cs.logs}
             counters={cs.counters}
             today={today}
@@ -1284,9 +1332,9 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
             onNotice={setNotice}
             onClose={() => setDetailGoalId(null)}
             onCommit={(behaviors) => setCs((prev) => commitGoalDetail(prev, behaviors, today))}
-            onUpdateDetail={(goalId, detail) => setCs((prev) => ({ ...prev, goals: prev.goals.map((g) => g.id === goalId ? { ...g, detail } : g) }))}
-            onUpdateGoal={(goalId, patch) => setCs((prev) => ({ ...prev, goals: prev.goals.map((g) => g.id === goalId ? { ...g, ...patch } : g) }))}
-            onRebuildGoal={(goalId) => setCs((prev) => rebuildGoalBehaviors(prev, goalId, today))}
+            onUpdateDetail={(behaviorId, detail) => setCs((prev) => ({ ...prev, behaviors: prev.behaviors.map((b) => b.id === behaviorId ? { ...b, detail } : b) }))}
+            onUpdateGoal={(behaviorId, patch) => setCs((prev) => ({ ...prev, behaviors: prev.behaviors.map((b) => b.id === behaviorId ? { ...b, ...(patch.title ? { name: patch.title } : {}), ...(patch.raw ? { description: patch.raw } : {}), ...(patch.outcome !== undefined ? { outcome: patch.outcome } : {}) } : b) }))}
+            onRebuildGoal={() => setNotice({ icon: 'ℹ️', text: 'Este hábito ya es independiente; edita sus fases desde aquí.' })}
             onDelete={deleteGoal}
             onIntroduce={(goalId) => {
               introduceNextBehavior(goalId);
@@ -1294,9 +1342,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
             }}
             canIntroduce={
               detailGoal.pipeline.length > 0 &&
-              cs.behaviors.some(
-                (b) => b.goalId === detailGoal.id && cs.counters.consolidated.includes(b.id),
-              )
+              !!selectedBehavior &&
+              cs.counters.consolidated.includes(selectedBehavior.id)
             }
           />
         )}
@@ -1748,7 +1795,7 @@ function Onboarding({
           onClick={() => onCreate(objective)}
           className="w-full mt-3 py-3 rpg-gradient rounded-xl font-bold text-white disabled:opacity-40"
         >
-          Crear mi objetivo
+          Crear mi hábito
         </button>
         <div className="mt-4 flex flex-wrap gap-2">
           {examples.map((ex) => (
@@ -1828,7 +1875,7 @@ function CheckinScreen({
       {showIntro && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="rpg-card p-5 border-l-4 border-l-cyan-400">
           <p className="font-heading font-bold text-lg">
-            {goals.length === 1 ? `Objetivo: ${goals[0].title}` : `Tus objetivos (${goals.length})`}
+            {goals.length === 1 ? `Hábito: ${goals[0].title}` : `Tus hábitos (${goals.length})`}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {behaviors.map((b) => (
@@ -2159,7 +2206,7 @@ interface GoalDetailProps {
   /** Actualiza solo el campo `detail` del goal (no toca behaviors ni rebuilda). */
   onUpdateDetail: (goalId: string, detail: string) => void;
   /** Actualiza título y descripción del goal (lo que ve el LLM al reformular). */
-  onUpdateGoal: (goalId: string, patch: { title?: string; raw?: string }) => void;
+  onUpdateGoal: (goalId: string, patch: { title?: string; raw?: string; outcome?: string }) => void;
   /** Regenera los behaviors de un objetivo huérfano usando su goal.raw. */
   onRebuildGoal: (goalId: string) => void;
   onIntroduce: (goalId: string) => void;
@@ -2198,6 +2245,9 @@ function behaviorsEqual(a: Behavior[], b: Behavior[]): boolean {
     const x = a[i];
     const y = b[i];
     if (x.id !== y.id) return false;
+    if (x.name !== y.name || x.description !== y.description || x.outcome !== y.outcome || x.area !== y.area || x.detail !== y.detail) return false;
+    if (x.status !== y.status || x.durationDays !== y.durationDays) return false;
+    if (JSON.stringify(x.pipeline ?? []) !== JSON.stringify(y.pipeline ?? [])) return false;
     if (x.startMinute !== y.startMinute) return false;
     if (JSON.stringify(x.preferredSlots) !== JSON.stringify(y.preferredSlots)) return false;
     if (JSON.stringify(x.schedule ?? null) !== JSON.stringify(y.schedule ?? null)) return false;
@@ -2250,6 +2300,7 @@ function GoalDetailOverlay({
   const [editingGoal, setEditingGoal] = useState(false);
   const [draftGoalTitle, setDraftGoalTitle] = useState(goal.title);
   const [draftGoalRaw, setDraftGoalRaw] = useState(goal.raw);
+  const [draftOutcome, setDraftOutcome] = useState(behaviors[0]?.outcome ?? '');
   // Propuesta de fases devuelta por la IA. Mientras es null, no se muestra el preview.
   const [aiProposal, setAiProposal] = useState<GoalProposal | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -2307,24 +2358,27 @@ function GoalDetailOverlay({
     onClose();
   }
   function handleClose() {
-    if (isDirty && !confirm('Tienes cambios sin guardar en este objetivo. ¿Salir sin guardar?')) return;
+    if (isDirty && !confirm('Tienes cambios sin guardar en este hábito. ¿Salir sin guardar?')) return;
     onClose();
   }
 
   function saveDetail() {
     if (draftDetail === (goal.detail ?? '')) return;
     onUpdateDetail(goal.id, draftDetail);
+    setDraft((items) => items.map((b) => b.id === goal.id ? { ...b, detail: draftDetail } : b));
   }
 
   function saveGoalText() {
     const title = draftGoalTitle.trim();
     const raw = draftGoalRaw.trim();
     if (!title || !raw) return;
-    if (title === goal.title && raw === goal.raw) {
+    const outcome = draftOutcome.trim();
+    if (title === goal.title && raw === goal.raw && outcome === (behaviors[0]?.outcome ?? '')) {
       setEditingGoal(false);
       return;
     }
-    onUpdateGoal(goal.id, { title, raw });
+    onUpdateGoal(goal.id, { title, raw, outcome });
+    setDraft((items) => items.map((b) => b.id === goal.id ? { ...b, name: title, description: raw, outcome } : b));
     setEditingGoal(false);
   }
 
@@ -2416,18 +2470,25 @@ function GoalDetailOverlay({
           <div className="flex items-start justify-between gap-3">
             {editingGoal ? (
               <div className="flex-1 space-y-2">
-                <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Editar objetivo</p>
+                <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Editar hábito</p>
                 <input
                   type="text"
                   value={draftGoalTitle}
                   onChange={(e) => setDraftGoalTitle(e.target.value)}
-                  placeholder="Título (ej. Actividad física regular)"
+                  placeholder="Nombre del hábito"
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm font-medium"
+                />
+                <input
+                  type="text"
+                  value={draftOutcome}
+                  onChange={(e) => setDraftOutcome(e.target.value)}
+                  placeholder="Resultado que persigues (opcional)"
+                  className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm"
                 />
                 <textarea
                   value={draftGoalRaw}
                   onChange={(e) => setDraftGoalRaw(e.target.value)}
-                  placeholder="Descripción completa del objetivo (ej. Quiero hacer actividad física regular y mantenida en el tiempo, empezando desde cero porque estoy sedentario y tengo la rodilla operada)."
+                  placeholder="Describe qué significa este hábito y qué quieres conseguir."
                   rows={3}
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs placeholder:text-rpg-text-secondary resize-none"
                 />
@@ -2436,6 +2497,7 @@ function GoalDetailOverlay({
                     onClick={() => {
                       setDraftGoalTitle(goal.title);
                       setDraftGoalRaw(goal.raw);
+                      setDraftOutcome(behaviors[0]?.outcome ?? '');
                       setEditingGoal(false);
                     }}
                     className="flex-1 py-2 rounded-lg bg-white/10 text-xs font-bold"
@@ -2447,14 +2509,14 @@ function GoalDetailOverlay({
                     disabled={!draftGoalTitle.trim() || !draftGoalRaw.trim()}
                     className="flex-1 py-2 rounded-lg bg-cyan-500/20 text-cyan-300 text-xs font-bold disabled:opacity-40"
                   >
-                    Guardar objetivo
+                    Guardar hábito
                   </button>
                 </div>
               </div>
             ) : (
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Objetivo</p>
+                  <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Hábito</p>
                   <button
                     onClick={() => setEditingGoal(true)}
                     className="text-[10px] text-rpg-text-secondary hover:text-cyan-300"
@@ -2464,6 +2526,7 @@ function GoalDetailOverlay({
                   </button>
                 </div>
                 <h2 className="font-heading font-bold text-2xl leading-tight mt-0.5">{goal.title}</h2>
+                {behaviors[0]?.outcome && <p className="text-xs text-cyan-200/80 mt-1">Resultado: {behaviors[0].outcome}</p>}
                 <p className="text-xs text-rpg-text-secondary mt-1 italic">“{goal.raw}”</p>
               </div>
             )}
@@ -2577,6 +2640,45 @@ function GoalDetailOverlay({
                       </p>
                     )}
                   </div>
+                </div>
+
+                {/* Ciclo de vida y duración: ajustes propios del hábito */}
+                <div className="mt-3 pt-3 border-t border-white/5 space-y-2">
+                  <p className="text-[10px] uppercase tracking-wider text-rpg-text-secondary">Estado y duración</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {([
+                      ['active', '▶ Activo'],
+                      ['paused', '⏸ Pausado'],
+                      ['completed', '✓ Completado'],
+                    ] as const).map(([status, label]) => (
+                      <button
+                        key={status}
+                        onClick={() => patchBehavior(b.id, { status })}
+                        className={`text-[10px] px-2.5 py-1.5 rounded-lg ${(b.status ?? 'active') === status ? 'bg-cyan-500/25 text-cyan-200 font-bold ring-1 ring-cyan-400/60' : 'bg-white/5 text-rpg-text-secondary'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center justify-between gap-3 text-xs text-rpg-text-secondary">
+                    Duración prevista
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="1"
+                        max="3650"
+                        value={b.durationDays ?? ''}
+                        onChange={(e) => {
+                          const value = e.target.value === '' ? undefined : Math.max(1, Math.min(3650, Math.round(Number(e.target.value))));
+                          patchBehavior(b.id, { durationDays: value });
+                        }}
+                        placeholder="Sin límite"
+                        className="w-24 bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-right text-cyan-200"
+                      />
+                      <span>días</span>
+                    </span>
+                  </label>
+                  <p className="text-[9px] text-rpg-text-secondary">Déjalo vacío si es un hábito continuo. La duración es una referencia del ciclo, no una fecha de caducidad automática.</p>
                 </div>
 
                 {/* Progreso hacia el siguiente nivel */}
@@ -2841,7 +2943,7 @@ function GoalDetailOverlay({
           {pipelineTemplates.length > 0 && (
             <div className="rpg-card p-4 bg-black/20">
               <p className="text-[10px] uppercase tracking-wider text-rpg-text-secondary mb-2">
-                Próximos pasos de este objetivo (en cola)
+                Próximos hábitos sugeridos (en cola)
               </p>
               <div className="space-y-1.5">
                 {pipelineTemplates.map((t) => (
@@ -2857,31 +2959,31 @@ function GoalDetailOverlay({
                   onClick={() => onIntroduce(goal.id)}
                   className="mt-3 w-full py-2.5 bg-cyan-500/20 text-cyan-300 rounded-xl text-sm font-bold"
                 >
-                  🌱 Base consolidada → introducir el siguiente ahora
+                  🌱 Base consolidada → añadir siguiente hábito
                 </button>
               )}
               {!canIntroduce && pipelineTemplates.length > 0 && (
                 <p className="mt-2 text-[10px] text-rpg-text-secondary leading-relaxed">
-                  El siguiente se desbloquea cuando un hábito se consolide (nivel ≥ 5): no saturar es parte del método.
+                  El siguiente se desbloquea cuando este hábito se consolide: no saturar es parte del método.
                 </p>
               )}
             </div>
           )}
 
-          {/* Zona de peligro: eliminar objetivo */}
+          {/* Ciclo de vida del hábito */}
           <div className="pt-1">
             {!confirmDelete ? (
               <button
                 onClick={() => setConfirmDelete(true)}
                 className="w-full py-2.5 rounded-xl text-sm font-semibold text-red-300/90 bg-red-500/10"
               >
-                🗑️ Eliminar objetivo
+                🏁 Completar hábito
               </button>
             ) : (
               <div className="bg-red-500/10 rounded-xl p-3">
                 <p className="text-xs text-red-200/90 leading-relaxed mb-2">
-                  ¿Seguro? Se eliminarán sus hábitos, historial y el plan de hoy. Esta acción no se
-                  puede deshacer.
+                  ¿Marcar este hábito como completado? Dejará de aparecer en el plan activo, pero
+                  conservaremos sus registros, rachas y métricas históricas.
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -2894,7 +2996,7 @@ function GoalDetailOverlay({
                     onClick={() => onDelete(goal.id)}
                     className="flex-1 py-2 bg-red-500/20 text-red-300 rounded-xl text-sm font-bold"
                   >
-                    Sí, eliminar
+                    Sí, completar
                   </button>
                 </div>
               </div>
@@ -2911,7 +3013,7 @@ function GoalDetailOverlay({
         <div className="border-t border-white/10 p-4 bg-rpg-card/95 backdrop-blur">
           {isDirty && (
             <p className="text-[10px] text-amber-300/90 mb-2 text-center">
-              Tienes cambios sin guardar en este objetivo. No afectarán al plan hasta que pulses Guardar.
+              Tienes cambios sin guardar en este hábito. No afectarán al plan hasta que pulses Guardar.
             </p>
           )}
           <div className="flex gap-2">
@@ -2927,7 +3029,7 @@ function GoalDetailOverlay({
                 <button
                   onClick={save}
                   className="flex-1 py-3 rounded-xl text-sm font-bold rpg-gradient text-white"
-                  title="Aplicar todos los cambios al objetivo"
+                  title="Aplicar todos los cambios al hábito"
                 >
                   💾 Guardar cambios
                 </button>

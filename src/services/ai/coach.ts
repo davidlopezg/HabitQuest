@@ -42,35 +42,32 @@ export interface ChatCtx {
 /** Resumen del estado del usuario que el LLM recibe como contexto. */
 export function summarizeState(state: CoachState, date: string): string {
   const lines: string[] = [];
-  const activeGoals = state.goals.filter((g) => g.status === 'active');
-  if (activeGoals.length === 0) {
-    lines.push('El usuario aún no tiene objetivo. Debe empezar escribiendo qué quiere conseguir.');
+  const activeGoals = new Map(state.goals.filter((g) => g.status === 'active').map((g) => [g.id, g]));
+  const habits = state.behaviors.filter((b) =>
+    b.enabled &&
+    (b.status ? b.status === 'active' : !b.goalId || activeGoals.has(b.goalId)),
+  );
+  if (habits.length === 0) {
+    lines.push('El usuario aún no tiene hábitos activos. Debe empezar añadiendo el primero.');
     return lines.join('\n');
   }
-  for (const goal of activeGoals.slice(0, 3)) {
-    lines.push(`Objetivo: "${goal.title}" (dicho por el usuario: "${goal.raw}"). Área: ${goal.area}.`);
-    if (goal.pipeline.length > 0) {
-      lines.push(`  En espera para este objetivo (no introducir aún): ${goal.pipeline.join(', ')}.`);
-    }
-    const bList = state.behaviors.filter((b) => b.enabled && b.goalId === goal.id);
-    for (const b of bList) {
-      const def = levelDef(b);
-      const a7 = adherence(state.logs, b, date, 7);
-      lines.push(
-        `Hábito "${b.name}" (${b.icon}, objetivo "${goal.title}"): nivel ${b.currentLevel}, ` +
-          `objetivo ${def?.minutes ?? '?'} min, versión mínima ${def?.minimal ?? 1} min. ` +
-          `Adherencia 7d: ${Math.round(a7.rate * 100)}%. Consolidado: ${state.counters.consolidated.includes(b.id) ? 'sí' : 'no'}.`,
-      );
-    }
+  for (const b of habits) {
+    const def = levelDef(b);
+    const a7 = adherence(state.logs, b, date, 7);
+    lines.push(`Hábito "${b.name}" (${b.icon}). Resultado esperado: "${b.outcome ?? b.name}". Área: ${b.area ?? b.category}. Descripción: "${b.description ?? b.name}".`);
+    if (b.detail) lines.push(`  Contexto y restricciones: ${b.detail}.`);
+    if (b.pipeline?.length) lines.push(`  Próximos hábitos sugeridos: ${b.pipeline.join(', ')}.`);
+    lines.push(
+      `  Nivel ${b.currentLevel}; objetivo ${def?.minutes ?? '?'} min; versión mínima ${def?.minimal ?? 1} min. ` +
+      `Adherencia 7d: ${Math.round(a7.rate * 100)}%. Consolidado: ${state.counters.consolidated.includes(b.id) ? 'sí' : 'no'}.`,
+    );
   }
   const plan = state.plans[date];
   const weekday = WEEKDAY_ES[weekdayOf(date)];
   if (plan) {
     lines.push(`Hoy (${weekday}): modo ${plan.mode}.`);
     for (const it of plan.items) {
-      lines.push(
-        `- ${it.label} a las ${toHHMM(it.startMinute)} (${SLOT_ES[it.slot] ?? it.slot}) [${it.status}]`,
-      );
+      lines.push(`- ${it.label} a las ${toHHMM(it.startMinute)} (${SLOT_ES[it.slot] ?? it.slot}) [${it.status}]`);
     }
   } else {
     lines.push(`Hoy (${weekday}): sin plan aún (pendiente de check-in).`);
@@ -80,16 +77,11 @@ export function summarizeState(state: CoachState, date: string): string {
   if (topReason) lines.push(`Motivo más frecuente de "no puedo" (últimos 14 días): ${topReason[0]} (${topReason[1]} veces).`);
   if (state.counters.resilienceWins > 0) lines.push(`Victorias de resiliencia totales: ${state.counters.resilienceWins}.`);
   lines.push(`XP total del coach: ${state.counters.xp ?? 0}.`);
-  // Histórico de conversaciones cerradas: alimenta al LLM para análisis
-  // retrospectivo (tendencias, ánimos, motivos recurrentes).
   const convSummary = summarizeConversations(state.conversations, 5);
   if (convSummary) lines.push(convSummary);
-  // Hechos relevantes extraídos del texto del usuario en conversaciones
-  // pasadas (trabajo, familia, horarios, lesiones, preferencias…). Es lo que
-  // el coach "retiene" sobre la persona y le permite personalizar respuestas.
   const factsSummary = summarizeFacts(state.conversations, 20);
   if (factsSummary) lines.push(factsSummary);
-  return lines.join('\n');
+  return lines.join('\\n');
 }
 
 /** ¿El mensaje indica que no puede hacer algo hoy? (para respuesta determinista). */
@@ -105,8 +97,7 @@ export function looksLikeCannot(text: string): boolean {
 
 /** Respuesta offline determinista cuando no hay API key o falla la red. */
 export function offlineCoachReply(state: CoachState, text: string): string {
-  const goal = state.goals[0];
-  const b = state.behaviors.find((x) => x.enabled && x.goalId === goal?.id);
+  const b = state.behaviors.find((x) => x.enabled && (x.status ?? 'active') === 'active');
   const def = b ? levelDef(b) : undefined;
   const name = b ? b.name.toLowerCase() : 'el hábito';
   const minimal = def?.minimal ?? 2;
@@ -167,8 +158,8 @@ export function offlineCoachReply(state: CoachState, text: string): string {
 
 /** "¿Qué has aprendido sobre mis hábitos?" — resumen determinista. */
 export function learnedInsights(state: CoachState): string {
-  const goal = state.goals[0];
-  if (!goal || state.logs.length === 0) {
+  const hasActiveHabit = state.behaviors.some((b) => b.enabled && (b.status ?? 'active') === 'active');
+  if (!hasActiveHabit || state.logs.length === 0) {
     return 'Aún tengo muy pocos datos. Dame al menos 5–7 días de uso (completa el check-in y los hábitos) y empezaré a decirte qué horarios y dificultades te funcionan de verdad.';
   }
   const out: string[] = [];
@@ -383,13 +374,14 @@ export async function proposeGoalPhases(
   cfg: AIConfig = getAIConfig(),
 ): Promise<GoalProposal> {
   const ctx = summarizeState(state, todayKey());
-  const behaviorsForGoal = state.behaviors.filter((b) => b.goalId === goal.id);
+  const behaviorsForGoal = state.behaviors.filter((b) => b.id === goal.id || b.goalId === goal.id);
   const behaviorsSummary = behaviorsForGoal.length === 0
     ? 'Aún no hay behaviors activos para este objetivo.'
     : behaviorsForGoal.map((b) => `- ${b.name} (${b.icon}, nivel ${b.currentLevel}, adherencia 7d ${Math.round(adherence(state.logs, b, todayKey(), 7).rate * 100)}%)`).join('\n');
   const userText = [
-    `OBJETIVO: "${goal.title}"`,
-    `Dicho por el usuario: "${goal.raw}"`,
+    `HÁBITO: "${goal.title}"`,
+    `Resultado esperado: "${goal.outcome ?? goal.title}"`,
+    `Descripción original: "${goal.raw}"`,
     `Área: ${goal.area}`,
     detail ? `\nDETALLE / CONTEXTO DEL USUARIO:\n${detail}` : '(sin detalle adicional)',
     `\nBEHAVIORS YA ACTIVOS EN ESTE OBJETIVO (no repetir):\n${behaviorsSummary}`,

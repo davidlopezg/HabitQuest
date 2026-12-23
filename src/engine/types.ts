@@ -93,6 +93,14 @@ export interface Behavior {
   status?: 'active' | 'paused' | 'completed';
   /** Duración prevista en días; undefined significa hábito sin fecha final. */
   durationDays?: number;
+  /** Contexto antes guardado en Goal; ahora pertenece al hábito. */
+  description?: string;
+  /** Resultado amplio que antes se guardaba en Goal.title. */
+  outcome?: string;
+  area?: string;
+  detail?: string;
+  /** Siguientes hábitos sugeridos, antes almacenados en Goal.pipeline. */
+  pipeline?: string[];
   templateId: string; // plantilla del catálogo que define su curva
   name: string;
   icon: string;
@@ -116,7 +124,9 @@ export interface Behavior {
 export interface Goal {
   id: string;
   raw: string; // "Quiero ponerme en forma"
-  title: string; // "Ponerse en forma"
+  title: string; // nombre histórico del objetivo
+  /** Resultado amplio que persigue el hábito (compatibilidad con Goal.title). */
+  outcome?: string;
   area: string; // área canónica
   createdAt: string;
   status: 'active' | 'paused' | 'achieved';

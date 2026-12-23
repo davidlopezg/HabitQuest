@@ -68,7 +68,7 @@ export function emptyCounters(): CoachCounters {
 
 export function emptyState(): CoachState {
   return {
-    version: 4,
+    version: 5,
     goals: [],
     behaviors: [],
     logs: [],
