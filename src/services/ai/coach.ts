@@ -49,7 +49,7 @@ export function summarizeState(state: CoachState, date: string): string {
   );
   if (habits.length === 0) {
     lines.push('El usuario aún no tiene hábitos activos. Debe empezar añadiendo el primero.');
-    return lines.join('\\n');
+    return lines.join('\n');
   }
   for (const b of habits) {
     const def = levelDef(b);
