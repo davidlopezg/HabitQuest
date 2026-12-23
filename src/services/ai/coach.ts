@@ -54,7 +54,7 @@ export function summarizeState(state: CoachState, date: string): string {
   for (const b of habits) {
     const def = levelDef(b);
     const a7 = adherence(state.logs, b, date, 7);
-    lines.push(`Hábito "${b.name}" (${b.icon}). Área: ${b.area ?? b.category}. Descripción: "${b.description ?? b.name}".`);
+    lines.push(`Hábito "${b.name}" (${b.icon}). Resultado esperado: "${b.outcome ?? b.name}". Área: ${b.area ?? b.category}. Descripción: "${b.description ?? b.name}".`);
     if (b.detail) lines.push(`  Contexto y restricciones: ${b.detail}.`);
     if (b.pipeline?.length) lines.push(`  Próximos hábitos sugeridos: ${b.pipeline.join(', ')}.`);
     lines.push(
