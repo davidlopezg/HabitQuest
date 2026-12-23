@@ -24,6 +24,7 @@ test('migración independiente: hereda estado de Goal y conserva historial', () 
   assert.equal(migrated.logs.length, 1);
   assert.equal(migrated.version, 5);
   assert.equal(migrated.behaviors[0].description, 'leer');
+  assert.equal(migrated.behaviors[0].outcome, 'Leer');
   assert.equal(migrated.behaviors[0].area, 'reading');
   assert.equal(migrated.behaviors[0].detail, 'contexto importante');
   assert.deepEqual(migrated.behaviors[0].pipeline, ['strength']);
