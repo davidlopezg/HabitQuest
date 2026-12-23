@@ -1329,7 +1329,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
             onClose={() => setDetailGoalId(null)}
             onCommit={(behaviors) => setCs((prev) => commitGoalDetail(prev, behaviors, today))}
             onUpdateDetail={(behaviorId, detail) => setCs((prev) => ({ ...prev, behaviors: prev.behaviors.map((b) => b.id === behaviorId ? { ...b, detail } : b) }))}
-            onUpdateGoal={(behaviorId, patch) => setCs((prev) => ({ ...prev, behaviors: prev.behaviors.map((b) => b.id === behaviorId ? { ...b, ...(patch.title ? { name: patch.title } : {}), ...(patch.raw ? { description: patch.raw } : {}) } : b) }))}
+            onUpdateGoal={(behaviorId, patch) => setCs((prev) => ({ ...prev, behaviors: prev.behaviors.map((b) => b.id === behaviorId ? { ...b, ...(patch.title ? { name: patch.title } : {}), ...(patch.raw ? { description: patch.raw } : {}), ...(patch.outcome !== undefined ? { outcome: patch.outcome } : {}) } : b) }))}
             onRebuildGoal={() => setNotice({ icon: 'ℹ️', text: 'Este hábito ya es independiente; edita sus fases desde aquí.' })}
             onDelete={deleteGoal}
             onIntroduce={(goalId) => {
@@ -2202,7 +2202,7 @@ interface GoalDetailProps {
   /** Actualiza solo el campo `detail` del goal (no toca behaviors ni rebuilda). */
   onUpdateDetail: (goalId: string, detail: string) => void;
   /** Actualiza título y descripción del goal (lo que ve el LLM al reformular). */
-  onUpdateGoal: (goalId: string, patch: { title?: string; raw?: string }) => void;
+  onUpdateGoal: (goalId: string, patch: { title?: string; raw?: string; outcome?: string }) => void;
   /** Regenera los behaviors de un objetivo huérfano usando su goal.raw. */
   onRebuildGoal: (goalId: string) => void;
   onIntroduce: (goalId: string) => void;
@@ -2296,6 +2296,7 @@ function GoalDetailOverlay({
   const [editingGoal, setEditingGoal] = useState(false);
   const [draftGoalTitle, setDraftGoalTitle] = useState(goal.title);
   const [draftGoalRaw, setDraftGoalRaw] = useState(goal.raw);
+  const [draftOutcome, setDraftOutcome] = useState(behaviors[0]?.outcome ?? '');
   // Propuesta de fases devuelta por la IA. Mientras es null, no se muestra el preview.
   const [aiProposal, setAiProposal] = useState<GoalProposal | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -2367,12 +2368,13 @@ function GoalDetailOverlay({
     const title = draftGoalTitle.trim();
     const raw = draftGoalRaw.trim();
     if (!title || !raw) return;
-    if (title === goal.title && raw === goal.raw) {
+    const outcome = draftOutcome.trim();
+    if (title === goal.title && raw === goal.raw && outcome === (behaviors[0]?.outcome ?? '')) {
       setEditingGoal(false);
       return;
     }
-    onUpdateGoal(goal.id, { title, raw });
-    setDraft((items) => items.map((b) => b.id === goal.id ? { ...b, name: title, description: raw } : b));
+    onUpdateGoal(goal.id, { title, raw, outcome });
+    setDraft((items) => items.map((b) => b.id === goal.id ? { ...b, name: title, description: raw, outcome } : b));
     setEditingGoal(false);
   }
 
@@ -2472,6 +2474,13 @@ function GoalDetailOverlay({
                   placeholder="Nombre del hábito"
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm font-medium"
                 />
+                <input
+                  type="text"
+                  value={draftOutcome}
+                  onChange={(e) => setDraftOutcome(e.target.value)}
+                  placeholder="Resultado que persigues (opcional)"
+                  className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm"
+                />
                 <textarea
                   value={draftGoalRaw}
                   onChange={(e) => setDraftGoalRaw(e.target.value)}
@@ -2484,6 +2493,7 @@ function GoalDetailOverlay({
                     onClick={() => {
                       setDraftGoalTitle(goal.title);
                       setDraftGoalRaw(goal.raw);
+                      setDraftOutcome(behaviors[0]?.outcome ?? '');
                       setEditingGoal(false);
                     }}
                     className="flex-1 py-2 rounded-lg bg-white/10 text-xs font-bold"
@@ -2512,6 +2522,7 @@ function GoalDetailOverlay({
                   </button>
                 </div>
                 <h2 className="font-heading font-bold text-2xl leading-tight mt-0.5">{goal.title}</h2>
+                {behaviors[0]?.outcome && <p className="text-xs text-cyan-200/80 mt-1">Resultado: {behaviors[0].outcome}</p>}
                 <p className="text-xs text-rpg-text-secondary mt-1 italic">“{goal.raw}”</p>
               </div>
             )}
