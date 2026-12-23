@@ -224,21 +224,17 @@ export function rebuildPlan(state: CoachState, checkin: DayCheckIn): CoachState 
 }
 
 /**
- * Elimina un objetivo y TODO lo asociado: comportamientos, registros, plan del
- * día y marcadores de consolidación. Los demás objetivos no se ven afectados.
+ * Elimina un contenedor Goal heredado sin borrar hábitos, registros ni planes.
+ * Los hábitos pasan a ser autónomos y conservan sus identificadores históricos.
  */
 export function removeGoal(state: CoachState, goalId: string): CoachState {
-    return {
+  return {
     ...state,
     goals: state.goals.filter((g) => g.id !== goalId),
     // Goal deja de ser contenedor: eliminarlo no borra hábitos ni su historial.
     behaviors: state.behaviors.map((b) => b.goalId === goalId ? { ...b, goalId: undefined, status: b.status ?? 'active' } : b),
     logs: state.logs,
     plans: state.plans,
-    counters: {
-      ...state.counters,
-      consolidated: state.counters.consolidated.filter((id) => !doomed.has(id)),
-    },
   };
 }
 
