@@ -180,6 +180,11 @@ export function decompose(
     return {
       id: `${goalId}__${templateId}`,
       goalId,
+      status: 'active',
+      description: raw.trim(),
+      area: preset.area,
+      detail: '',
+      pipeline: i === 0 ? [...preset.pipeline] : [],
       templateId,
       name,
       icon: isLearningLanguage && langWord ? '📱' : t.icon,
