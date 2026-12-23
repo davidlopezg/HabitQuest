@@ -35,6 +35,7 @@ export {
 } from './conversationFacts.ts';
 
 export * from './types.ts';
+export * from './habit-migration.ts';
 export * from './habitadd.ts';
 export * from './schedule.ts';
 export * from './ritual.ts';
@@ -67,7 +68,7 @@ export function emptyCounters(): CoachCounters {
 
 export function emptyState(): CoachState {
   return {
-    version: 3,
+    version: 4,
     goals: [],
     behaviors: [],
     logs: [],
