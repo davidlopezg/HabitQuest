@@ -42,12 +42,16 @@ test('migración independiente: hábito sin Goal se activa y permanece autónomo
 
 test('plan diario: incluye un hábito activo sin Goal', () => {
   const state = emptyState();
-  state.behaviors = [{ id: 'solo', templateId: 'read', name: 'Leer', icon: '📖', category: 'reading', enabled: true, status: 'active', order: 0, introducedAt: '2025-01-01', currentLevel: 1, preferredSlots: ['night'] }];
+  state.behaviors = [
+    { id: 'solo', templateId: 'read', name: 'Leer', icon: '📖', category: 'reading', enabled: true, status: 'active', order: 0, introducedAt: '2025-01-01', currentLevel: 1, preferredSlots: ['night'] },
+    { id: 'paused', templateId: 'walk', name: 'Caminar pausado', icon: '🚶', category: 'movement', enabled: true, status: 'paused', order: 1, introducedAt: '2025-01-01', currentLevel: 1, preferredSlots: ['morning'] },
+    { id: 'completed', templateId: 'study', name: 'Estudiar completado', icon: '🎓', category: 'learning', enabled: true, status: 'completed', order: 2, introducedAt: '2025-01-01', currentLevel: 1, preferredSlots: ['night'] },
+  ];
   const plan = planDay({
     state,
     checkin: { date: '2025-01-02', energy: 8, mood: 8, focus: 8, stress: 2, timeAvailable: 'plenty', intention: 'advance' },
   });
-  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items.length, 1, 'no planifica hábitos pausados ni completados');
   assert.equal(plan.items[0].behaviorId, 'solo');
   assert.equal(plan.items[0].goalId, undefined);
 });
