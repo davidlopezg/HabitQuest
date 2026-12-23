@@ -124,7 +124,9 @@ export interface Behavior {
 export interface Goal {
   id: string;
   raw: string; // "Quiero ponerme en forma"
-  title: string; // "Ponerse en forma"
+  title: string; // nombre histórico del objetivo
+  /** Resultado amplio que persigue el hábito (compatibilidad con Goal.title). */
+  outcome?: string;
   area: string; // área canónica
   createdAt: string;
   status: 'active' | 'paused' | 'achieved';
