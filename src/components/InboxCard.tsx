@@ -9,22 +9,18 @@
 import { useState } from 'react';
 import { Inbox, Plus, X } from 'lucide-react';
 
-import type { Goal, InboxItem } from '../engine/types.ts';
+import type { InboxItem } from '../engine/types.ts';
 
 export interface InboxCardProps {
   items: InboxItem[];
-  goals: Goal[];
   onAdd: (text: string) => void;
-  onPromote: (itemId: string, goalId: string) => void;
+  onPromote: (itemId: string) => void;
   onDrop: (itemId: string) => void;
-  /** Objetivo por defecto (el único activo, si solo hay uno). */
-  defaultGoalId?: string;
 }
 
 export function InboxCard(props: InboxCardProps) {
-  const { items, goals, onAdd, onPromote, onDrop, defaultGoalId } = props;
+  const { items, onAdd, onPromote, onDrop } = props;
   const [draft, setDraft] = useState('');
-  const [picking, setPicking] = useState<string | null>(null);
 
   const submit = () => {
     const text = draft.trim();
@@ -65,7 +61,7 @@ export function InboxCard(props: InboxCardProps) {
         </button>
       </div>
       <p className="text-[10px] text-rpg-text-secondary mt-1.5">
-        No decides nada aquí: solo lo sueltas. Luego lo promovemos a un objetivo.
+        No decides nada aquí: solo lo sueltas. Después podrás activarlo como hábito independiente.
       </p>
 
       {items.length > 0 && (
@@ -87,32 +83,12 @@ export function InboxCard(props: InboxCardProps) {
                 </button>
               </div>
 
-              {picking === it.id ? (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {goals.map((g) => (
-                    <button
-                      key={g.id}
-                      onClick={() => {
-                        setPicking(null);
-                        onPromote(it.id, g.id);
-                      }}
-                      className="text-[10px] px-2 py-1 rounded-full font-semibold bg-cyan-500/20 text-cyan-200"
-                    >
-                      → {g.title}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <button
-                  onClick={() => {
-                    if (goals.length === 1 && defaultGoalId) onPromote(it.id, defaultGoalId);
-                    else setPicking(it.id);
-                  }}
-                  className="mt-2 text-[10px] px-2.5 py-1 rounded-full font-semibold bg-white/5 text-rpg-text-secondary"
-                >
-                  Añadir a un objetivo
-                </button>
-              )}
+              <button
+                onClick={() => onPromote(it.id)}
+                className="mt-2 text-[10px] px-2.5 py-1 rounded-full font-semibold bg-white/5 text-rpg-text-secondary"
+              >
+                Añadir como hábito
+              </button>
             </li>
           ))}
         </ul>
