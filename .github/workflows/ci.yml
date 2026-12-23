@@ -1,0 +1,32 @@
+name: CI # validates the current habit model
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - feat/16-independent-habits
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Type check
+        run: npm run lint
+      - name: Production build
+        run: npm run build

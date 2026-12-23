@@ -92,6 +92,7 @@ import { proposeGoalPhases, type GoalProposal } from './services/ai/coach.ts';
 import { aiBrief } from './services/ai/brief.ts';
 import { getAIConfig } from './services/ai/config.ts';
 import type { BehaviorLevelDef } from './engine/index.ts';
+import { migrateIndependentHabits } from './engine/habit-migration.ts';
 
 const STORAGE_KEY = 'habitquest_coach';
 const EXAMPLES = [
@@ -133,7 +134,7 @@ function loadStateFromSource(raw: string | null | undefined): CoachState {
       prioritiesRaw && typeof prioritiesRaw === 'object' && !Array.isArray(prioritiesRaw)
         ? (prioritiesRaw as Record<string, CoachState['priorities'][string]>)
         : {};
-    return {
+    const normalized: CoachState = {
       ...base,
       ...(parsed as Partial<CoachState>),
       version: 3,
@@ -196,6 +197,7 @@ function loadStateFromSource(raw: string | null | undefined): CoachState {
       chat: Array.isArray((parsed as CoachState).chat) ? (parsed as CoachState).chat : [],
       conversations: Array.isArray((parsed as CoachState).conversations) ? (parsed as CoachState).conversations : [],
     } as CoachState;
+    return migrateIndependentHabits(normalized);
   } catch {
     // JSON corrupto → no perdemos la app; empezamos limpio.
     return emptyState();
@@ -324,8 +326,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today]);
 
-  // Hidratación: si LS ya tiene goals, marcamos hydrated al toque. Solo vamos
-  // a IDB si LS parece vacío (goals=[]). Esto evita el flash de emptyState
+  // Hidratación: tanto Goals heredados como hábitos autónomos cuentan como datos.
+  // Solo vamos a IDB si LS no contiene ni Goals ni hábitos. Esto evita el flash de emptyState
   // y cualquier clic perdido durante la ventana async.
   /* Fin de la ventana en la que aún podrían aparecer objetivos de sesiones
      anteriores: el pull desde Appwrite ya respondió (o falló/fue timeout).
@@ -335,8 +337,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
   const [hydrated, setHydrated] = useState<boolean>(() => {
     try {
       const lsRaw = localStorage.getItem(STORAGE_KEY);
-      const lsGoals = lsRaw ? (() => { try { return (JSON.parse(lsRaw) as { goals?: unknown[] }).goals; } catch { return null; } })() : null;
-      if (Array.isArray(lsGoals) && lsGoals.length > 0) return true;
+      const lsState = lsRaw ? (() => { try { return JSON.parse(lsRaw) as { goals?: unknown[]; behaviors?: unknown[] }; } catch { return null; } })() : null;
+      if ((Array.isArray(lsState?.goals) && lsState.goals.length > 0) || (Array.isArray(lsState?.behaviors) && lsState.behaviors.length > 0)) return true;
     } catch {
       /* fallthrough */
     }
@@ -349,7 +351,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       try {
         const idbValue = await idbGet<unknown>(NS.COACH);
         if (cancelled) return;
-        if (idbValue && typeof idbValue === 'object' && Array.isArray((idbValue as { goals?: unknown[] }).goals)) {
+        if (idbValue && typeof idbValue === 'object' && ((Array.isArray((idbValue as { goals?: unknown[] }).goals) && (idbValue as { goals: unknown[] }).goals.length > 0) || (Array.isArray((idbValue as { behaviors?: unknown[] }).behaviors) && (idbValue as { behaviors: unknown[] }).behaviors.length > 0))) {
           setCs(loadStateFromSource(JSON.stringify(idbValue)));
           try { localStorage.setItem(STORAGE_KEY, JSON.stringify(idbValue)); } catch { /* ignore */ }
         }
@@ -374,8 +376,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     return () => clearTimeout(t);
   }, [cs, hydrated]);
 
-  // Pull inicial desde Appwrite: si el remoto tiene objetivos y el local está
-  // vacío (porque se borró localStorage, se reinstaló la PWA o es otro dispositivo),
+  // Pull inicial desde Appwrite: si el remoto tiene objetivos heredados o hábitos
+  // autónomos y el local está vacío (porque se borró localStorage, se reinstaló la PWA o es otro dispositivo),
   // adoptamos el remoto. Si el local tiene objetivos y el remoto no, empujamos el local.
   useEffect(() => {
     // Espera a la hidratación local antes de comparar con el remoto;
@@ -388,11 +390,12 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       if (remote?.state) {
         try {
           const rs = remote.state as Partial<CoachState>;
-          if (Array.isArray(rs.goals) && rs.goals.length > 0 && cs.goals.length === 0) {
+          if (((Array.isArray(rs.goals) && rs.goals.length > 0) || (Array.isArray(rs.behaviors) && rs.behaviors.length > 0)) && cs.behaviors.length === 0 && cs.goals.length === 0) {
             // Adoptamos remoto.
             setCs((prev) => {
-              const merged = { ...prev, ...(rs as CoachState) };
+              const merged = migrateIndependentHabits({ ...prev, ...(rs as CoachState) });
               try { localStorage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
+              savePrimary(NS.COACH, merged);
               return merged;
             });
           }
@@ -1134,16 +1137,14 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       {/* Cajón: hábitos candidatos (capturar sin decidir) */}
       <InboxCard
         items={pendingInbox(cs)}
-        goals={activeGoals}
-        defaultGoalId={activeGoals.length === 1 ? activeGoals[0].id : undefined}
         onAdd={(text) => setCs((prev) => addToInbox(prev, text))}
-        onPromote={(itemId, goalId) => {
+        onPromote={(itemId) => {
           setCs((prev) => {
-            const next = promoteInboxItem(prev, itemId, goalId, today);
+            const next = promoteInboxItem(prev, itemId, undefined, today);
             const ck = next.checkins.find((c) => c.date === today);
             return ck ? rebuildPlan(next, ck) : next;
           });
-          setNotice({ icon: '🌱', text: 'Añadido a tu plan. Empieza en su versión mínima.' });
+          setNotice({ icon: '🌱', text: 'Hábito independiente añadido a tu plan. Empieza en su versión mínima.' });
         }}
         onDrop={(itemId) => setCs((prev) => dropInboxItem(prev, itemId))}
       />

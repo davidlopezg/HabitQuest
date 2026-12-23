@@ -109,16 +109,17 @@ export function matchTemplateByText(
  */
 export function addBehaviorToState(
   state: CoachState,
-  goalId: string,
+  goalId: string | undefined,
   today: string,
   req: AddHabitRequest,
 ): CoachState {
-  const g = state.goals.find((x) => x.id === goalId && x.status === 'active');
+  const g = goalId ? state.goals.find((x) => x.id === goalId && x.status === 'active') : undefined;
   const tpl = templateOf(req.templateId);
-  if (!g || !tpl) return state;
+  if (goalId && !g) return state;
+  if (!tpl) return state;
 
   const count = state.behaviors.filter((b) => b.goalId === goalId).length;
-  const base = `${goalId}__${req.templateId}`;
+  const base = goalId ? `${goalId}__${req.templateId}` : `habit_${today.replace(/-/g, '')}_${req.templateId}`;
   const id = state.behaviors.some((b) => b.id === base)
     ? `${base}_${count + 1}`
     : base;
@@ -126,6 +127,7 @@ export function addBehaviorToState(
   const behavior: Behavior = {
     id,
     goalId,
+    status: 'active',
     templateId: tpl.id,
     name: tpl.name,
     icon: tpl.icon,
@@ -144,4 +146,14 @@ export function addBehaviorToState(
   };
 
   return { ...state, behaviors: [...state.behaviors, behavior] };
+}
+
+
+/** Crea un hábito autónomo, sin objetivo contenedor ni dependencia de Goal. */
+export function addStandaloneHabitToState(
+  state: CoachState,
+  today: string,
+  req: AddHabitRequest,
+): CoachState {
+  return addBehaviorToState(state, undefined, today, req);
 }
