@@ -11,7 +11,7 @@ export function migrateIndependentHabits(state: CoachState): CoachState {
   const behaviors = (state.behaviors ?? []).map((behavior) => {
     if (behavior.status) return behavior;
     const legacyGoal = behavior.goalId ? goals.get(behavior.goalId) : undefined;
-    const status = legacyGoal?.status === 'paused'
+    const status: 'active' | 'paused' | 'completed' = legacyGoal?.status === 'paused'
       ? 'paused'
       : legacyGoal?.status === 'achieved'
         ? 'completed'
