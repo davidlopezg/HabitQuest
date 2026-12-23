@@ -1,4 +1,4 @@
-name: CI
+name: CI # validates the current habit model
 
 on:
   workflow_dispatch:
