@@ -182,6 +182,7 @@ export function decompose(
       goalId,
       status: 'active',
       description: raw.trim(),
+      outcome: goal.title,
       area: preset.area,
       detail: '',
       pipeline: i === 0 ? [...preset.pipeline] : [],
