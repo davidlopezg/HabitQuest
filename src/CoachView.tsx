@@ -448,6 +448,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     id: selectedBehavior.id,
     raw: selectedBehavior.description ?? selectedBehavior.name,
     title: selectedBehavior.name,
+    outcome: selectedBehavior.outcome,
     area: selectedBehavior.area ?? selectedBehavior.category,
     createdAt: selectedBehavior.introducedAt,
     status: selectedBehavior.status === 'paused' ? 'paused' : selectedBehavior.status === 'completed' ? 'achieved' : 'active',
