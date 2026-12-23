@@ -374,13 +374,14 @@ export async function proposeGoalPhases(
   cfg: AIConfig = getAIConfig(),
 ): Promise<GoalProposal> {
   const ctx = summarizeState(state, todayKey());
-  const behaviorsForGoal = state.behaviors.filter((b) => b.goalId === goal.id);
+  const behaviorsForGoal = state.behaviors.filter((b) => b.id === goal.id || b.goalId === goal.id);
   const behaviorsSummary = behaviorsForGoal.length === 0
     ? 'Aún no hay behaviors activos para este objetivo.'
     : behaviorsForGoal.map((b) => `- ${b.name} (${b.icon}, nivel ${b.currentLevel}, adherencia 7d ${Math.round(adherence(state.logs, b, todayKey(), 7).rate * 100)}%)`).join('\n');
   const userText = [
-    `OBJETIVO: "${goal.title}"`,
-    `Dicho por el usuario: "${goal.raw}"`,
+    `HÁBITO: "${goal.title}"`,
+    `Resultado esperado: "${goal.outcome ?? goal.title}"`,
+    `Descripción original: "${goal.raw}"`,
     `Área: ${goal.area}`,
     detail ? `\nDETALLE / CONTEXTO DEL USUARIO:\n${detail}` : '(sin detalle adicional)',
     `\nBEHAVIORS YA ACTIVOS EN ESTE OBJETIVO (no repetir):\n${behaviorsSummary}`,
