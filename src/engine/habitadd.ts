@@ -129,6 +129,7 @@ export function addBehaviorToState(
     goalId,
     status: 'active',
     description: tpl.name,
+    outcome: tpl.name,
     area: tpl.category,
     detail: '',
     pipeline: [],
