@@ -78,6 +78,7 @@ export function promoteInboxItem(
     goalId,
     status: 'active',
     description: item.text,
+    outcome: item.name,
     area: tpl?.category ?? 'other',
     detail: '',
     pipeline: [],
