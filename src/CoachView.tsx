@@ -1023,7 +1023,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
             {activeGoals.length === 1 ? (
               <h1 className="font-heading font-bold text-xl">{activeGoals[0].title}</h1>
             ) : (
-              <h1 className="font-heading font-bold text-xl">Tus objetivos</h1>
+              <h1 className="font-heading font-bold text-xl">Tus hábitos</h1>
             )}
           </div>
           <div className="flex gap-2">
@@ -1262,7 +1262,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
               onClick={(e) => e.stopPropagation()}
               className="rpg-card p-5 w-full max-w-sm"
             >
-              <h3 className="font-heading font-bold text-lg mb-1">🎯 Añadir objetivo</h3>
+              <h3 className="font-heading font-bold text-lg mb-1">🎯 Añadir hábito</h3>
               <p className="text-xs text-rpg-text-secondary mb-3">
                 ¿Qué más quieres conseguir?
               </p>
@@ -1782,7 +1782,7 @@ function Onboarding({
           onClick={() => onCreate(objective)}
           className="w-full mt-3 py-3 rpg-gradient rounded-xl font-bold text-white disabled:opacity-40"
         >
-          Crear mi objetivo
+          Crear mi hábito
         </button>
         <div className="mt-4 flex flex-wrap gap-2">
           {examples.map((ex) => (
@@ -2919,7 +2919,7 @@ function GoalDetailOverlay({
           {pipelineTemplates.length > 0 && (
             <div className="rpg-card p-4 bg-black/20">
               <p className="text-[10px] uppercase tracking-wider text-rpg-text-secondary mb-2">
-                Próximos pasos de este objetivo (en cola)
+                Próximos hábitos sugeridos (en cola)
               </p>
               <div className="space-y-1.5">
                 {pipelineTemplates.map((t) => (
@@ -2946,7 +2946,7 @@ function GoalDetailOverlay({
             </div>
           )}
 
-          {/* Zona de peligro: eliminar objetivo */}
+          {/* Ciclo de vida del hábito */}
           <div className="pt-1">
             {!confirmDelete ? (
               <button
@@ -2958,8 +2958,8 @@ function GoalDetailOverlay({
             ) : (
               <div className="bg-red-500/10 rounded-xl p-3">
                 <p className="text-xs text-red-200/90 leading-relaxed mb-2">
-                  ¿Seguro? Se eliminarán sus hábitos, historial y el plan de hoy. Esta acción no se
-                  puede deshacer.
+                  ¿Marcar este hábito como completado? Dejará de aparecer en el plan activo, pero
+                  conservaremos sus registros, rachas y métricas históricas.
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -2972,7 +2972,7 @@ function GoalDetailOverlay({
                     onClick={() => onDelete(goal.id)}
                     className="flex-1 py-2 bg-red-500/20 text-red-300 rounded-xl text-sm font-bold"
                   >
-                    Sí, eliminar
+                    Sí, completar
                   </button>
                 </div>
               </div>
