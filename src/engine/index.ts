@@ -228,17 +228,13 @@ export function rebuildPlan(state: CoachState, checkin: DayCheckIn): CoachState 
  * día y marcadores de consolidación. Los demás objetivos no se ven afectados.
  */
 export function removeGoal(state: CoachState, goalId: string): CoachState {
-  const doomed = new Set(state.behaviors.filter((b) => b.goalId === goalId).map((b) => b.id));
-  const plans: Record<string, DayPlan> = {};
-  for (const [date, p] of Object.entries(state.plans)) {
-    plans[date] = { ...p, items: p.items.filter((i) => !doomed.has(i.behaviorId)) };
-  }
-  return {
+    return {
     ...state,
     goals: state.goals.filter((g) => g.id !== goalId),
-    behaviors: state.behaviors.filter((b) => b.goalId !== goalId),
-    logs: state.logs.filter((l) => !doomed.has(l.behaviorId)),
-    plans,
+    // Goal deja de ser contenedor: eliminarlo no borra hábitos ni su historial.
+    behaviors: state.behaviors.map((b) => b.goalId === goalId ? { ...b, goalId: undefined, status: b.status ?? 'active' } : b),
+    logs: state.logs,
+    plans: state.plans,
     counters: {
       ...state.counters,
       consolidated: state.counters.consolidated.filter((id) => !doomed.has(id)),
