@@ -869,7 +869,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     let next: CoachState = {
       ...cs,
       behaviors: [
-        ...cs.behaviors.map((b) => b.id === source.id ? { ...b, pipeline: source.pipeline!.slice(1) } : b),
+        ...cs.behaviors.map((b) => b.id === source.id ? { ...b, pipeline: [] } : b),
         newB,
       ],
     };
