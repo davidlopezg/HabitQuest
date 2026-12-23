@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyState } from './index.ts';
 import { migrateIndependentHabits } from './habit-migration.ts';
+import { planDay } from './planner.ts';
 
 test('migración independiente: hereda estado de Goal y conserva historial', () => {
   const state = emptyState();
@@ -32,4 +33,16 @@ test('migración independiente: hábito sin Goal se activa y permanece autónomo
   const migrated = migrateIndependentHabits(state);
   assert.equal(migrated.behaviors[0].status, 'active');
   assert.equal(migrated.behaviors[0].goalId, undefined);
+});
+
+test('plan diario: incluye un hábito activo sin Goal', () => {
+  const state = emptyState();
+  state.behaviors = [{ id: 'solo', templateId: 'read', name: 'Leer', icon: '📖', category: 'reading', enabled: true, status: 'active', order: 0, introducedAt: '2025-01-01', currentLevel: 1, preferredSlots: ['night'] }];
+  const plan = planDay({
+    state,
+    checkin: { date: '2025-01-02', energy: 8, mood: 8, focus: 8, stress: 2, timeAvailable: 'plenty', intention: 'advance' },
+  });
+  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items[0].behaviorId, 'solo');
+  assert.equal(plan.items[0].goalId, undefined);
 });
