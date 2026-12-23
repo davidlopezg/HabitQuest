@@ -92,6 +92,7 @@ import { proposeGoalPhases, type GoalProposal } from './services/ai/coach.ts';
 import { aiBrief } from './services/ai/brief.ts';
 import { getAIConfig } from './services/ai/config.ts';
 import type { BehaviorLevelDef } from './engine/index.ts';
+import { migrateIndependentHabits } from './engine/habit-migration.ts';
 
 const STORAGE_KEY = 'habitquest_coach';
 const EXAMPLES = [
@@ -133,7 +134,7 @@ function loadStateFromSource(raw: string | null | undefined): CoachState {
       prioritiesRaw && typeof prioritiesRaw === 'object' && !Array.isArray(prioritiesRaw)
         ? (prioritiesRaw as Record<string, CoachState['priorities'][string]>)
         : {};
-    return {
+    const normalized: CoachState = {
       ...base,
       ...(parsed as Partial<CoachState>),
       version: 3,
@@ -196,6 +197,7 @@ function loadStateFromSource(raw: string | null | undefined): CoachState {
       chat: Array.isArray((parsed as CoachState).chat) ? (parsed as CoachState).chat : [],
       conversations: Array.isArray((parsed as CoachState).conversations) ? (parsed as CoachState).conversations : [],
     } as CoachState;
+    return migrateIndependentHabits(normalized);
   } catch {
     // JSON corrupto → no perdemos la app; empezamos limpio.
     return emptyState();
