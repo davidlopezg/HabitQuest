@@ -326,8 +326,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today]);
 
-  // Hidratación: si LS ya tiene goals, marcamos hydrated al toque. Solo vamos
-  // a IDB si LS parece vacío (goals=[]). Esto evita el flash de emptyState
+  // Hidratación: tanto Goals heredados como hábitos autónomos cuentan como datos.
+  // Solo vamos a IDB si LS no contiene ni Goals ni hábitos. Esto evita el flash de emptyState
   // y cualquier clic perdido durante la ventana async.
   /* Fin de la ventana en la que aún podrían aparecer objetivos de sesiones
      anteriores: el pull desde Appwrite ya respondió (o falló/fue timeout).
@@ -337,8 +337,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
   const [hydrated, setHydrated] = useState<boolean>(() => {
     try {
       const lsRaw = localStorage.getItem(STORAGE_KEY);
-      const lsGoals = lsRaw ? (() => { try { return (JSON.parse(lsRaw) as { goals?: unknown[] }).goals; } catch { return null; } })() : null;
-      if (Array.isArray(lsGoals) && lsGoals.length > 0) return true;
+      const lsState = lsRaw ? (() => { try { return JSON.parse(lsRaw) as { goals?: unknown[]; behaviors?: unknown[] }; } catch { return null; } })() : null;
+      if ((Array.isArray(lsState?.goals) && lsState.goals.length > 0) || (Array.isArray(lsState?.behaviors) && lsState.behaviors.length > 0)) return true;
     } catch {
       /* fallthrough */
     }
@@ -351,7 +351,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       try {
         const idbValue = await idbGet<unknown>(NS.COACH);
         if (cancelled) return;
-        if (idbValue && typeof idbValue === 'object' && Array.isArray((idbValue as { goals?: unknown[] }).goals)) {
+        if (idbValue && typeof idbValue === 'object' && ((Array.isArray((idbValue as { goals?: unknown[] }).goals) && (idbValue as { goals: unknown[] }).goals.length > 0) || (Array.isArray((idbValue as { behaviors?: unknown[] }).behaviors) && (idbValue as { behaviors: unknown[] }).behaviors.length > 0))) {
           setCs(loadStateFromSource(JSON.stringify(idbValue)));
           try { localStorage.setItem(STORAGE_KEY, JSON.stringify(idbValue)); } catch { /* ignore */ }
         }
@@ -376,8 +376,8 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     return () => clearTimeout(t);
   }, [cs, hydrated]);
 
-  // Pull inicial desde Appwrite: si el remoto tiene objetivos y el local está
-  // vacío (porque se borró localStorage, se reinstaló la PWA o es otro dispositivo),
+  // Pull inicial desde Appwrite: si el remoto tiene objetivos heredados o hábitos
+  // autónomos y el local está vacío (porque se borró localStorage, se reinstaló la PWA o es otro dispositivo),
   // adoptamos el remoto. Si el local tiene objetivos y el remoto no, empujamos el local.
   useEffect(() => {
     // Espera a la hidratación local antes de comparar con el remoto;
@@ -390,11 +390,12 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
       if (remote?.state) {
         try {
           const rs = remote.state as Partial<CoachState>;
-          if (((Array.isArray(rs.goals) && rs.goals.length > 0) || (Array.isArray(rs.behaviors) && rs.behaviors.length > 0)) && cs.behaviors.length === 0) {
+          if (((Array.isArray(rs.goals) && rs.goals.length > 0) || (Array.isArray(rs.behaviors) && rs.behaviors.length > 0)) && cs.behaviors.length === 0 && cs.goals.length === 0) {
             // Adoptamos remoto.
             setCs((prev) => {
               const merged = migrateIndependentHabits({ ...prev, ...(rs as CoachState) });
               try { localStorage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
+              savePrimary(NS.COACH, merged);
               return merged;
             });
           }
