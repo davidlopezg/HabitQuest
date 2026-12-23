@@ -63,19 +63,20 @@ export function dropInboxItem(state: CoachState, itemId: string): CoachState {
 export function promoteInboxItem(
   state: CoachState,
   itemId: string,
-  goalId: string,
+  goalId: string | undefined,
   today: string,
 ): CoachState {
   const item = (state.inbox ?? []).find((i) => i.id === itemId);
-  const goal = state.goals.find((g) => g.id === goalId && g.status === 'active');
-  if (!item || !goal || item.status !== 'pending') return state;
+  const goal = goalId ? state.goals.find((g) => g.id === goalId && g.status === 'active') : undefined;
+  if (!item || (goalId && !goal) || item.status !== 'pending') return state;
 
   const tpl = item.templateId ? templateOf(item.templateId) : undefined;
-  const id = `${goalId}__inbox_${item.id}`;
+  const id = goalId ? `${goalId}__inbox_${item.id}` : `habit_inbox_${item.id}`;
   const count = state.behaviors.filter((b) => b.goalId === goalId).length;
   const behavior: Behavior = {
     id,
     goalId,
+    status: 'active',
     templateId: tpl?.id ?? 'custom',
     name: tpl?.name ?? item.name,
     icon: tpl?.icon ?? item.icon,
