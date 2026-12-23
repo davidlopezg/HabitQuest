@@ -87,7 +87,12 @@ export interface BehaviorLevelDef {
 /** Comportamiento concreto derivado de un objetivo (ej: "Caminar"). */
 export interface Behavior {
   id: string;
-  goalId: string;
+  /** Asociación histórica opcional; los hábitos nuevos no necesitan objetivo contenedor. */
+  goalId?: string;
+  /** Estado propio del hábito. Si falta, se aplica compatibilidad con Goal.status. */
+  status?: 'active' | 'paused' | 'completed';
+  /** Duración prevista en días; undefined significa hábito sin fecha final. */
+  durationDays?: number;
   templateId: string; // plantilla del catálogo que define su curva
   name: string;
   icon: string;
