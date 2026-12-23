@@ -2210,6 +2210,9 @@ function behaviorsEqual(a: Behavior[], b: Behavior[]): boolean {
     const x = a[i];
     const y = b[i];
     if (x.id !== y.id) return false;
+    if (x.name !== y.name || x.description !== y.description || x.area !== y.area || x.detail !== y.detail) return false;
+    if (x.status !== y.status || x.durationDays !== y.durationDays) return false;
+    if (JSON.stringify(x.pipeline ?? []) !== JSON.stringify(y.pipeline ?? [])) return false;
     if (x.startMinute !== y.startMinute) return false;
     if (JSON.stringify(x.preferredSlots) !== JSON.stringify(y.preferredSlots)) return false;
     if (JSON.stringify(x.schedule ?? null) !== JSON.stringify(y.schedule ?? null)) return false;
@@ -2319,13 +2322,14 @@ function GoalDetailOverlay({
     onClose();
   }
   function handleClose() {
-    if (isDirty && !confirm('Tienes cambios sin guardar en este objetivo. ¿Salir sin guardar?')) return;
+    if (isDirty && !confirm('Tienes cambios sin guardar en este hábito. ¿Salir sin guardar?')) return;
     onClose();
   }
 
   function saveDetail() {
     if (draftDetail === (goal.detail ?? '')) return;
     onUpdateDetail(goal.id, draftDetail);
+    setDraft((items) => items.map((b) => b.id === goal.id ? { ...b, detail: draftDetail } : b));
   }
 
   function saveGoalText() {
@@ -2337,6 +2341,7 @@ function GoalDetailOverlay({
       return;
     }
     onUpdateGoal(goal.id, { title, raw });
+    setDraft((items) => items.map((b) => b.id === goal.id ? { ...b, name: title, description: raw } : b));
     setEditingGoal(false);
   }
 
@@ -2428,18 +2433,18 @@ function GoalDetailOverlay({
           <div className="flex items-start justify-between gap-3">
             {editingGoal ? (
               <div className="flex-1 space-y-2">
-                <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Editar objetivo</p>
+                <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Editar hábito</p>
                 <input
                   type="text"
                   value={draftGoalTitle}
                   onChange={(e) => setDraftGoalTitle(e.target.value)}
-                  placeholder="Título (ej. Actividad física regular)"
+                  placeholder="Nombre del hábito"
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm font-medium"
                 />
                 <textarea
                   value={draftGoalRaw}
                   onChange={(e) => setDraftGoalRaw(e.target.value)}
-                  placeholder="Descripción completa del objetivo (ej. Quiero hacer actividad física regular y mantenida en el tiempo, empezando desde cero porque estoy sedentario y tengo la rodilla operada)."
+                  placeholder="Describe qué significa este hábito y qué quieres conseguir."
                   rows={3}
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs placeholder:text-rpg-text-secondary resize-none"
                 />
@@ -2459,14 +2464,14 @@ function GoalDetailOverlay({
                     disabled={!draftGoalTitle.trim() || !draftGoalRaw.trim()}
                     className="flex-1 py-2 rounded-lg bg-cyan-500/20 text-cyan-300 text-xs font-bold disabled:opacity-40"
                   >
-                    Guardar objetivo
+                    Guardar hábito
                   </button>
                 </div>
               </div>
             ) : (
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Objetivo</p>
+                  <p className="text-[10px] uppercase tracking-widest text-cyan-400 font-bold">Hábito</p>
                   <button
                     onClick={() => setEditingGoal(true)}
                     className="text-[10px] text-rpg-text-secondary hover:text-cyan-300"
@@ -2589,6 +2594,45 @@ function GoalDetailOverlay({
                       </p>
                     )}
                   </div>
+                </div>
+
+                {/* Ciclo de vida y duración: ajustes propios del hábito */}
+                <div className="mt-3 pt-3 border-t border-white/5 space-y-2">
+                  <p className="text-[10px] uppercase tracking-wider text-rpg-text-secondary">Estado y duración</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {([
+                      ['active', '▶ Activo'],
+                      ['paused', '⏸ Pausado'],
+                      ['completed', '✓ Completado'],
+                    ] as const).map(([status, label]) => (
+                      <button
+                        key={status}
+                        onClick={() => patchBehavior(b.id, { status })}
+                        className={`text-[10px] px-2.5 py-1.5 rounded-lg ${(b.status ?? 'active') === status ? 'bg-cyan-500/25 text-cyan-200 font-bold ring-1 ring-cyan-400/60' : 'bg-white/5 text-rpg-text-secondary'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center justify-between gap-3 text-xs text-rpg-text-secondary">
+                    Duración prevista
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="1"
+                        max="3650"
+                        value={b.durationDays ?? ''}
+                        onChange={(e) => {
+                          const value = e.target.value === '' ? undefined : Math.max(1, Math.min(3650, Math.round(Number(e.target.value))));
+                          patchBehavior(b.id, { durationDays: value });
+                        }}
+                        placeholder="Sin límite"
+                        className="w-24 bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-right text-cyan-200"
+                      />
+                      <span>días</span>
+                    </span>
+                  </label>
+                  <p className="text-[9px] text-rpg-text-secondary">Déjalo vacío si es un hábito continuo. La duración es una referencia del ciclo, no una fecha de caducidad automática.</p>
                 </div>
 
                 {/* Progreso hacia el siguiente nivel */}
@@ -2869,12 +2913,12 @@ function GoalDetailOverlay({
                   onClick={() => onIntroduce(goal.id)}
                   className="mt-3 w-full py-2.5 bg-cyan-500/20 text-cyan-300 rounded-xl text-sm font-bold"
                 >
-                  🌱 Base consolidada → introducir el siguiente ahora
+                  🌱 Base consolidada → añadir siguiente hábito
                 </button>
               )}
               {!canIntroduce && pipelineTemplates.length > 0 && (
                 <p className="mt-2 text-[10px] text-rpg-text-secondary leading-relaxed">
-                  El siguiente se desbloquea cuando un hábito se consolide (nivel ≥ 5): no saturar es parte del método.
+                  El siguiente se desbloquea cuando este hábito se consolide: no saturar es parte del método.
                 </p>
               )}
             </div>
@@ -2887,7 +2931,7 @@ function GoalDetailOverlay({
                 onClick={() => setConfirmDelete(true)}
                 className="w-full py-2.5 rounded-xl text-sm font-semibold text-red-300/90 bg-red-500/10"
               >
-                🗑️ Eliminar objetivo
+                🏁 Completar hábito
               </button>
             ) : (
               <div className="bg-red-500/10 rounded-xl p-3">
@@ -2923,7 +2967,7 @@ function GoalDetailOverlay({
         <div className="border-t border-white/10 p-4 bg-rpg-card/95 backdrop-blur">
           {isDirty && (
             <p className="text-[10px] text-amber-300/90 mb-2 text-center">
-              Tienes cambios sin guardar en este objetivo. No afectarán al plan hasta que pulses Guardar.
+              Tienes cambios sin guardar en este hábito. No afectarán al plan hasta que pulses Guardar.
             </p>
           )}
           <div className="flex gap-2">
@@ -2939,7 +2983,7 @@ function GoalDetailOverlay({
                 <button
                   onClick={save}
                   className="flex-1 py-3 rounded-xl text-sm font-bold rpg-gradient text-white"
-                  title="Aplicar todos los cambios al objetivo"
+                  title="Aplicar todos los cambios al hábito"
                 >
                   💾 Guardar cambios
                 </button>
