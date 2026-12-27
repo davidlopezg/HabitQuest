@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Home,
   BarChart2,
@@ -129,7 +129,9 @@ const WhyPanel: React.FC = () => {
   );
 };
 import { motion, AnimatePresence } from 'motion/react';
-import CoachView from './CoachView.tsx';
+import CoachView, { type CoachViewActions } from './CoachView.tsx';
+import type { CoachState } from './engine/types.ts';
+import { streakDays } from './engine/history.ts';
 import GuideView from './GuideView.tsx';
 import { useDailyMotivation } from './services/motivations.ts';
 import { MotivationModal, MotivationSettings } from './components/Motivation.tsx';
@@ -345,8 +347,14 @@ export default function App() {
     return false; // necesitamos consultar IDB antes de declarar hydration
   });
   const [userData, setUserData] = useState<UserData>(loadInitialUserData);
+  const [coachSnapshot, setCoachSnapshot] = useState<CoachState | null>(null);
+  const [coachActions, setCoachActions] = useState<CoachViewActions | null>(null);
+  const handleCoachStateChange = useCallback((state: CoachState, actions: CoachViewActions) => {
+    setCoachSnapshot(state);
+    setCoachActions(actions);
+  }, []);
 
-  const [activeTab, setActiveTab] = useState<'coach' | 'home' | 'stats' | 'quests' | 'hero'>('coach');
+  const [activeTab, setActiveTab] = useState<'coach' | 'stats' | 'quests' | 'hero'>('coach');
   const [showCelebration, setShowCelebration] = useState<{ xp: number, gems: number } | null>(null);
   const [isLevelUp, setIsLevelUp] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
@@ -387,8 +395,73 @@ export default function App() {
 
   // --- Logic ---
   const today = new Date().toISOString().split('T')[0];
-  const level = useMemo(() => Math.floor(userData.xp / LEVEL_XP) + 1, [userData.xp]);
-  const currentLevelXp = useMemo(() => userData.xp % LEVEL_XP, [userData.xp]);
+  const displayData = useMemo<UserData>(() => {
+    if (!coachSnapshot) return userData;
+    const completedLogs = coachSnapshot.logs.filter((log) => log.kind === 'full' || log.kind === 'minimal');
+    const habits: Habit[] = coachSnapshot.behaviors.map((behavior) => {
+      const completedDates = [...new Set(completedLogs.filter((log) => log.behaviorId === behavior.id).map((log) => log.date))].sort();
+      const categoryMap: Record<string, HabitCategory> = {
+        movement: 'movement', nutrition: 'nutrition', mindfulness: 'mind',
+        sleep: 'sleep', learning: 'learning', productivity: 'work', other: 'other',
+      };
+      return {
+        id: behavior.id,
+        name: behavior.name,
+        icon: behavior.icon,
+        xp: Math.max(10, (behavior.currentLevel ?? 1) * 5),
+        streak: streakDays(coachSnapshot.logs, behavior, today),
+        completedDates,
+        group: behavior.preferredSlots?.[0] ?? 'morning',
+        category: categoryMap[behavior.category] ?? 'other',
+      };
+    });
+    const completedDays = new Set(completedLogs.map((log) => log.date));
+    const cursor = new Date(`${today}T12:00:00`);
+    if (!completedDays.has(today)) cursor.setDate(cursor.getDate() - 1);
+    let globalStreak = 0;
+    while (completedDays.has(cursor.toISOString().slice(0, 10))) {
+      globalStreak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    const groupStreaks: Record<string, number> = { morning: 0, midday: 0, afternoon: 0, night: 0 };
+    for (const habit of habits) {
+      const group = habit.group ?? 'morning';
+      groupStreaks[group] = Math.max(groupStreaks[group] ?? 0, habit.streak);
+    }
+    const lastActiveDate = [...completedDays].sort().at(-1) ?? userData.lastActiveDate;
+    const base: UserData = {
+      ...userData,
+      xp: coachSnapshot.counters.xp ?? 0,
+      gems: coachSnapshot.counters.gems ?? 0,
+      streakFreeze: coachSnapshot.counters.streakFreeze ?? 0,
+      globalStreak,
+      lastActiveDate,
+      habits,
+      groupStreaks,
+    };
+    const unlocked = new Set(userData.unlockedAchievements);
+    for (const achievement of ACHIEVEMENTS) {
+      if (achievement.condition(base)) unlocked.add(achievement.id);
+    }
+    return { ...base, unlockedAchievements: [...unlocked] };
+  }, [coachSnapshot, userData, today]);
+
+  // Los logros se desbloquean una sola vez y permanecen aunque después baje una racha o se gasten gemas.
+  useEffect(() => {
+    if (!coachSnapshot) return;
+    const newlyUnlocked = ACHIEVEMENTS
+      .filter((achievement) => !userData.unlockedAchievements.includes(achievement.id) && achievement.condition(displayData))
+      .map((achievement) => achievement.id);
+    if (newlyUnlocked.length === 0) return;
+    setUserData((prev) => ({
+      ...prev,
+      unlockedAchievements: [...new Set([...prev.unlockedAchievements, ...newlyUnlocked])],
+    }));
+    setTimeout(() => setShowCelebration({ xp: 0, gems: newlyUnlocked.length * 10 }), 2000);
+  }, [coachSnapshot, displayData, userData.unlockedAchievements]);
+
+  const level = useMemo(() => Math.floor(displayData.xp / LEVEL_XP) + 1, [displayData.xp]);
+  const currentLevelXp = useMemo(() => displayData.xp % LEVEL_XP, [displayData.xp]);
 
   // Mensaje diario de motivación (modal antes de entrar a la app).
   const motivation = useDailyMotivation();
@@ -646,7 +719,7 @@ export default function App() {
   };
 
   const exportData = () => {
-    downloadBackup('manual', userData);
+    void downloadFullBackup();
     markManualDownloaded();
     setShowBackupReminder(false);
   };
@@ -773,28 +846,34 @@ export default function App() {
   };
 
   const resetAll = () => {
-    setUserData(prev => ({
-      ...prev,
+    if (!coachActions || !confirm('¿Reiniciar el progreso de todos tus hábitos? Se conservarán los hábitos y sus fases, pero se borrarán los registros, XP, gemas y rachas.')) return;
+    coachActions.resetProgress();
+    setUserData((prev) => ({ ...prev, unlockedAchievements: [] }));
+  };
+
+  const buyStreakFreeze = () => {
+    coachActions?.buyStreakFreeze();
+  };
+
+  const resetAllData = () => {
+    if (!coachActions || !confirm('¿Borrar todos los hábitos, fases, historial, conversaciones y progreso? Esta acción no se puede deshacer.')) return;
+    coachActions?.resetAllData();
+    const cleared: UserData = {
+      ...userData,
       xp: 0,
       gems: 0,
       globalStreak: 0,
+      lastActiveDate: today,
+      habits: [],
       unlockedAchievements: [],
       streakFreeze: 0,
       groupStreaks: { morning: 0, midday: 0, afternoon: 0, night: 0 },
       lastGroupActivity: {},
       dailyChallenges: [],
-      habits: prev.habits.map(h => ({ ...h, streak: 0, completedDates: [] }))
-    }));
-  };
-
-  const buyStreakFreeze = () => {
-    if (userData.gems >= 50) {
-      setUserData(prev => ({
-        ...prev,
-        gems: prev.gems - 50,
-        streakFreeze: prev.streakFreeze + 1
-      }));
-    }
+    };
+    setUserData(cleared);
+    savePrimary(NS.MANUAL, cleared);
+    flushPendingWrites();
   };
 
   const checkDailyReset = () => {
@@ -1055,11 +1134,11 @@ export default function App() {
   };
 
   const renderStats = () => {
-    const weeklyTotal = userData.habits.reduce((acc, h) => {
+    const weeklyTotal = displayData.habits.reduce((acc, h) => {
       return acc + h.completedDates.filter(d => d >= getWeeklyStats()).length;
     }, 0);
     
-    const monthlyTotal = userData.habits.reduce((acc, h) => {
+    const monthlyTotal = displayData.habits.reduce((acc, h) => {
       const monthStart = new Date();
       monthStart.setDate(1);
       return acc + h.completedDates.filter(d => d >= monthStart.toISOString().split('T')[0]).length;
@@ -1072,12 +1151,12 @@ export default function App() {
         <div className="grid grid-cols-2 gap-4">
           <div className="rpg-card p-4 flex flex-col items-center">
             <TrendingUp className="text-cyan-400 mb-2" />
-            <span className="text-2xl font-bold">{userData.habits.reduce((a, h) => a + h.completedDates.length, 0)}</span>
+            <span className="text-2xl font-bold">{displayData.habits.reduce((a, h) => a + h.completedDates.length, 0)}</span>
             <span className="text-[10px] text-rpg-text-secondary">Total Completados</span>
           </div>
           <div className="rpg-card p-4 flex flex-col items-center">
             <Flame className="text-orange-500 mb-2" />
-            <span className="text-2xl font-bold">{userData.globalStreak}</span>
+            <span className="text-2xl font-bold">{displayData.globalStreak}</span>
             <span className="text-[10px] text-rpg-text-secondary">Racha Global</span>
           </div>
           <div className="rpg-card p-4 flex flex-col items-center">
@@ -1133,12 +1212,12 @@ export default function App() {
               for (let i = 0; i < startDay; i++) days.push(<div key={`empty-${i}`} />);
               for (let day = 1; day <= lastDay.getDate(); day++) {
                 const dateStr = `${calendarMonth.year}-${String(calendarMonth.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                const completedCount = userData.habits.filter(h => h.completedDates.includes(dateStr)).length;
+                const completedCount = displayData.habits.filter(h => h.completedDates.includes(dateStr)).length;
                 const isToday = dateStr === today;
                 const isFuture = dateStr > today;
                 let bgColor = 'bg-white/5';
                 if (completedCount > 0) {
-                  const percentage = completedCount / userData.habits.length;
+                  const percentage = completedCount / displayData.habits.length;
                   if (percentage >= 1) bgColor = 'bg-green-500/40';
                   else if (percentage >= 0.5) bgColor = 'bg-yellow-500/40';
                   else bgColor = 'bg-orange-500/30';
@@ -1164,7 +1243,7 @@ export default function App() {
           <h3 className="font-bold mb-4">📅 Progreso de Hoy</h3>
           <div className="space-y-3">
             {HABIT_GROUPS.map(group => {
-              const groupHabits = userData.habits.filter(h => h.group === group.id);
+              const groupHabits = displayData.habits.filter(h => h.group === group.id);
               const completed = groupHabits.filter(h => h.completedDates.includes(today)).length;
               const total = groupHabits.length;
               return (
@@ -1188,7 +1267,7 @@ export default function App() {
         <div className="rpg-card p-5">
           <h3 className="font-bold mb-4">🏆 Top Hábitos</h3>
           <div className="space-y-2">
-            {[...userData.habits].sort((a, b) => b.streak - a.streak).slice(0, 5).map((habit, idx) => (
+            {[...displayData.habits].sort((a, b) => b.streak - a.streak).slice(0, 5).map((habit, idx) => (
               <div key={habit.id} className="flex items-center justify-between text-sm">
                 <div className="flex items-center gap-2">
                   <span className="text-cyan-400 font-bold">#{idx + 1}</span>
@@ -1204,7 +1283,7 @@ export default function App() {
         <div className="rpg-card p-5">
           <h3 className="font-bold mb-4">📆 Este Mes</h3>
           <div className="space-y-3">
-            {userData.habits.map(h => {
+            {displayData.habits.map(h => {
               const count = h.completedDates.filter(d => d.startsWith(today.substring(0, 7))).length;
               const daysInMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
               return (
@@ -1230,7 +1309,7 @@ export default function App() {
       <h2 className="font-heading font-bold text-2xl">Logros</h2>
       <div className="grid grid-cols-2 gap-4">
         {ACHIEVEMENTS.map(ach => {
-          const unlocked = userData.unlockedAchievements.includes(ach.id);
+          const unlocked = displayData.unlockedAchievements.includes(ach.id);
           return (
             <div key={ach.id} className={`rpg-card p-5 flex flex-col items-center ${!unlocked ? 'opacity-50 grayscale' : ''}`}>
               <div className="text-4xl mb-2">{ach.icon}</div>
@@ -1245,13 +1324,13 @@ export default function App() {
       <div className="rpg-card p-5">
         <div className="flex justify-between items-center mb-4">
           <h3 className="font-bold">❄️ Streak Freeze</h3>
-          <span className="text-cyan-400 font-bold">{userData.streakFreeze}</span>
+          <span className="text-cyan-400 font-bold">{displayData.streakFreeze}</span>
         </div>
         <p className="text-xs text-rpg-text-secondary mb-3">Protege tu racha cuando pierdas un día. Cuesta 50 💎</p>
         <button 
           onClick={buyStreakFreeze}
-          disabled={userData.gems < 50}
-          className={`w-full py-3 rounded-xl font-bold ${userData.gems >= 50 ? 'bg-cyan-500/20 text-cyan-400' : 'bg-white/5 text-rpg-text-secondary'}`}
+          disabled={!coachActions || displayData.gems < 50}
+          className={`w-full py-3 rounded-xl font-bold ${displayData.gems >= 50 ? 'bg-cyan-500/20 text-cyan-400' : 'bg-white/5 text-rpg-text-secondary'}`}
         >
           Comprar por 50 💎
         </button>
@@ -1262,8 +1341,8 @@ export default function App() {
   const renderHero = () => (
     <div className="space-y-6">
       <div className="flex flex-col items-center p-6 rpg-card">
-        <div className="text-7xl mb-4">{userData.avatar}</div>
-        <h2 className="font-heading font-bold text-2xl">{userData.name}</h2>
+        <div className="text-7xl mb-4">{displayData.avatar}</div>
+        <h2 className="font-heading font-bold text-2xl">{displayData.name}</h2>
         <p className="text-rpg-text-secondary">{getLevelTitle(level)} Nivel {level}</p>
       </div>
 
@@ -1317,54 +1396,23 @@ export default function App() {
         </p>
       </div>
 
-      <div className="rpg-card p-1">
-        <div className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-3"><Download size={20} className="text-cyan-400" /><span>Exportar Datos</span></div>
-          <button onClick={exportData} className="px-4 py-2 rounded-lg bg-white/10 text-sm">Exportar</button>
-        </div>
-        <div className="h-px bg-white/5 mx-4" />
-        <div className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-3"><Upload size={20} className="text-green-400" /><span>Importar Datos</span></div>
-          <label className="px-4 py-2 rounded-lg bg-white/10 text-sm cursor-pointer">
-            Importar
-            <input type="file" className="hidden" onChange={importData} accept=".json" />
-          </label>
-        </div>
-        <div className="h-px bg-white/5 mx-4" />
-        <div className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-3"><RefreshCw size={20} className="text-red-400" /><span>Reiniciar Progreso</span></div>
-          <button onClick={resetAll} className="px-4 py-2 rounded-lg bg-red-500/20 text-red-400 text-sm">Reiniciar</button>
-        </div>
-      </div>
-      
-      <div className="rpg-card p-1">
-        <div className="px-4 pt-4 pb-2">
-          <p className="font-bold">🧠 Datos del Coach</p>
-          <p className="text-[10px] text-rpg-text-secondary">Objetivos, hábitos, historial y chat (independiente del modo manual)</p>
-        </div>
-        <div className="flex items-center justify-between p-4 pt-2">
-          <div className="flex items-center gap-3"><Download size={18} className="text-cyan-400" /><span className="text-sm">Exportar Coach</span></div>
-          <button onClick={exportCoach} className="px-4 py-2 rounded-lg bg-white/10 text-sm">Exportar</button>
-        </div>
-        <div className="h-px bg-white/5 mx-4" />
-        <div className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-3"><Upload size={18} className="text-green-400" /><span className="text-sm">Importar Coach</span></div>
-          <label className="px-4 py-2 rounded-lg bg-white/10 text-sm cursor-pointer">
-            Importar
-            <input type="file" className="hidden" onChange={importCoach} accept=".json" />
-          </label>
-        </div>
-        <div className="h-px bg-white/5 mx-4" />
-        <div className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-3"><RefreshCw size={18} className="text-red-400" /><span className="text-sm">Reiniciar Coach</span></div>
-          <button onClick={resetCoach} className="px-4 py-2 rounded-lg bg-red-500/20 text-red-400 text-sm">Reiniciar</button>
+      <div className="rpg-card p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-bold">Reiniciar progreso</p>
+            <p className="text-[10px] text-rpg-text-secondary mt-1">Conserva tus hábitos y sus fases; reinicia registros, rachas y gamificación.</p>
+          </div>
+          <button onClick={resetAll} disabled={!coachActions} className="px-4 py-2 rounded-lg bg-red-500/20 text-red-400 text-sm disabled:opacity-40">Reiniciar</button>
         </div>
       </div>
 
-      <div className="rpg-card p-1">
-        <div className="flex items-center justify-between p-4">
-          <span className="font-bold">Gestionar Hábitos</span>
-          <button onClick={() => setShowHabitManager(true)} className="px-4 py-2 rounded-lg bg-white/10 text-sm">Abrir</button>
+      <div className="rpg-card p-4 border border-red-500/20">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-bold text-red-300">Borrar todos los hábitos y datos</p>
+            <p className="text-[10px] text-rpg-text-secondary mt-1">Elimina hábitos, fases, historial y conversaciones. Mantiene tema y perfil.</p>
+          </div>
+          <button onClick={resetAllData} disabled={!coachActions} className="px-3 py-2 rounded-lg bg-red-500/20 text-red-300 text-xs disabled:opacity-40">Borrar todo</button>
         </div>
       </div>
 
@@ -1565,25 +1613,18 @@ export default function App() {
       <WhyPanel />
 
       <AnimatePresence>
-        {activeTab === 'coach' && (
-          <motion.div key="coach" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <CoachView
-              onGoManual={() => setActiveTab('home')}
-              onOpenGuide={() => setShowGuide(true)}
-              legacySnapshot={hydrated ? userData : undefined}
-              manualMissions={{
-                items: userData.habits.map((h) => ({
-                  id: h.id,
-                  name: h.name,
-                  icon: h.icon,
-                  done: h.completedDates.includes(today),
-                })),
-                onToggle: (id) => toggleHabit(id),
-              }}
-            />
-          </motion.div>
-        )}
-        {activeTab === 'home' && <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{renderHome()}</motion.div>}
+        <motion.div
+          key="coach"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: activeTab === 'coach' ? 1 : 0 }}
+          style={{ display: activeTab === 'coach' ? 'block' : 'none' }}
+        >
+          <CoachView
+            onOpenGuide={() => setShowGuide(true)}
+            legacySnapshot={hydrated ? userData : undefined}
+            onStateChange={handleCoachStateChange}
+          />
+        </motion.div>
         {activeTab === 'stats' && <motion.div key="stats" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{renderStats()}</motion.div>}
         {activeTab === 'quests' && <motion.div key="quests" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{renderAchievements()}</motion.div>}
         {activeTab === 'hero' && <motion.div key="hero" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{renderHero()}</motion.div>}
@@ -1597,126 +1638,12 @@ export default function App() {
 
       <nav className="fixed bottom-0 left-0 right-0 max-w-lg mx-auto h-20 bg-rpg-card/80 backdrop-blur-lg border-t border-white/5 flex items-center justify-around z-50">
         <button onClick={() => setActiveTab('coach')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'coach' ? 'text-white' : 'text-rpg-text-secondary'}`}><Home size={20} /><span className="text-[9px]">Inicio</span></button>
-        <button onClick={() => setActiveTab('home')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'home' ? 'text-white' : 'text-rpg-text-secondary'}`}><Sparkles size={20} /><span className="text-[9px]">Manual</span></button>
         <button onClick={() => setActiveTab('stats')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'stats' ? 'text-white' : 'text-rpg-text-secondary'}`}><BarChart2 size={20} /><span className="text-[9px]">Stats</span></button>
         <button onClick={() => setActiveTab('quests')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'quests' ? 'text-white' : 'text-rpg-text-secondary'}`}><Award size={20} /><span className="text-[9px]">Logros</span></button>
         <button onClick={() => setActiveTab('hero')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'hero' ? 'text-white' : 'text-rpg-text-secondary'}`}><User size={20} /><span className="text-[9px]">Héroe</span></button>
       </nav>
 
-      {/* Add/Edit Habit */}
-      {(showAddHabit || editingHabit) && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={() => { setShowAddHabit(false); setEditingHabit(null); }} className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-6">
-          <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} onClick={e => e.stopPropagation()} className="rpg-card p-6 w-full max-w-sm">
-            <h3 className="font-bold text-xl mb-4">{editingHabit ? 'Editar' : 'Nueva Misión'}</h3>
-            <div className="space-y-4">
-              <input 
-                type="text" 
-                value={editingHabit ? editingHabit.name : newHabit.name} 
-                onChange={e => editingHabit ? setEditingHabit({ ...editingHabit, name: e.target.value }) : setNewHabit({ ...newHabit, name: e.target.value })} 
-                placeholder="Nombre de la misión" 
-                className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 placeholder:text-rpg-text-secondary" 
-              />
-              <div>
-                <label className="text-xs text-rpg-text-secondary mb-2 block">Icono</label>
-                <div className="flex gap-2 flex-wrap">
-                  {['📚', '🧘', '💧', '🏃', '💪', '🥗', '😴', '📝', '🎯', '🧠', '🎨', '✨', '⭐', '🔥', '🌬️', '📖', '🚿', '📥', '⚙️', '🌇'].map(icon => (
-                    <button 
-                      key={icon} 
-                      onClick={() => editingHabit ? setEditingHabit({ ...editingHabit, icon }) : setNewHabit({ ...newHabit, icon })} 
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center text-lg ${(editingHabit?.icon || newHabit.icon) === icon ? 'bg-cyan-500/30 ring-2 ring-cyan-500' : 'bg-black/40'}`}
-                    >{icon}</button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-rpg-text-secondary mb-2 block">XP</label>
-                <div className="flex gap-2">
-                  {[10, 15, 20, 25, 30].map(xp => (
-                    <button 
-                      key={xp} 
-                      onClick={() => editingHabit ? setEditingHabit({ ...editingHabit, xp }) : setNewHabit({ ...newHabit, xp })} 
-                      className={`flex-1 py-2 rounded-lg text-sm ${(editingHabit?.xp || newHabit.xp) === xp ? 'bg-cyan-500/30 ring-2 ring-cyan-500' : 'bg-black/40'}`}
-                    >{xp}</button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-rpg-text-secondary mb-2 block">Grupo</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {HABIT_GROUPS.map(g => (
-                    <button
-                      key={g.id}
-                      onClick={() => editingHabit ? setEditingHabit({ ...editingHabit, group: g.id }) : setNewHabit({ ...newHabit, group: g.id })}
-                      className={`py-2 px-3 rounded-lg text-xs flex items-center gap-1 ${(editingHabit?.group || newHabit.group) === g.id ? 'bg-cyan-500/30 ring-2 ring-cyan-500' : 'bg-black/40'}`}
-                    >{g.icon} {g.name}</button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-rpg-text-secondary mb-2 block">Categoría</label>
-                <div className="grid grid-cols-4 gap-2">
-                  {HABIT_CATEGORIES.map(c => {
-                    const active = (editingHabit?.category ?? newHabit.category) === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        onClick={() => editingHabit
-                          ? setEditingHabit({ ...editingHabit, category: c.id })
-                          : setNewHabit({ ...newHabit, category: c.id })}
-                        title={c.name}
-                        className={`py-2 px-2 rounded-lg text-base flex items-center justify-center ${active ? 'bg-cyan-500/30 ring-2 ring-cyan-500' : 'bg-black/40'}`}
-                      >{c.icon}</button>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] text-rpg-text-secondary mt-1">
-                  Para distinguir Deporte, Alimentación, etc. (distinto del momento del día)
-                </p>
-              </div>
-            </div>
-            <button 
-              onClick={() => {
-                if (editingHabit && editingHabit.name.trim()) {
-                  editHabit(editingHabit.id, {
-                    name: editingHabit.name,
-                    icon: editingHabit.icon,
-                    xp: editingHabit.xp,
-                    group: editingHabit.group,
-                    category: editingHabit.category ?? CATEGORY_DEFAULT,
-                  });
-                  setEditingHabit(null);
-                } else if (newHabit.name.trim()) {
-                  addHabit(newHabit.name.trim(), newHabit.icon, newHabit.xp, newHabit.group, newHabit.category);
-                  setNewHabit({ name: '', icon: '✨', xp: 25, group: 'morning', category: CATEGORY_DEFAULT });
-                  setShowAddHabit(false);
-                }
-              }} 
-              disabled={editingHabit ? !editingHabit.name.trim() : !newHabit.name.trim()} 
-              className="w-full py-3 rounded-xl font-bold mt-4 bg-cyan-500 disabled:opacity-50"
-            >
-              {editingHabit ? 'Guardar' : 'Crear'}
-            </button>
-          </motion.div>
-        </motion.div>
-      )}
-
-      {/* Habit Manager Modal */}
-      {showHabitManager && renderHabitManager()}
-
-      {/* Context Menu */}
-      {contextMenuHabit && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={() => setContextMenuHabit(null)} className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center">
-          <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="rpg-card p-5 text-center w-64">
-            <div className="text-4xl mb-2">{contextMenuHabit.icon}</div>
-            <h4 className="font-bold mb-4">{contextMenuHabit.name}</h4>
-            <p className="text-xs text-rpg-text-secondary mb-4">+{contextMenuHabit.xp} XP</p>
-            <div className="space-y-2">
-              <button onClick={() => { setEditingHabit(contextMenuHabit); setContextMenuHabit(null); }} className="w-full bg-cyan-500/20 text-cyan-400 py-3 rounded-xl">✏️ Editar</button>
-              <button onClick={() => { deleteHabit(contextMenuHabit.id); setContextMenuHabit(null); }} className="w-full bg-red-500/20 text-red-400 py-3 rounded-xl">🗑️ Eliminar</button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
+      {/* La creación y edición se realizan desde la lista única del Inicio. */}
 
       {/* Celebration */}
       {showCelebration && (
@@ -1778,13 +1705,6 @@ export default function App() {
             <button onClick={() => setShowFreezeUsed(false)} className="mt-4 px-6 py-2 bg-cyan-500 rounded-xl font-bold">Ok</button>
           </motion.div>
         </motion.div>
-      )}
-
-      {/* Add Button */}
-      {activeTab === 'home' && (
-        <button onClick={() => setShowAddHabit(true)} className="fixed bottom-28 right-5 w-14 h-14 rpg-gradient rounded-full shadow-lg flex items-center justify-center z-40">
-          <Plus size={32} />
-        </button>
       )}
 
       {/* Guía */}

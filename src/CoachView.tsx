@@ -256,33 +256,33 @@ function closePreviousDays(state: CoachState, today: string): CoachState {
 
 // ---------- Componente ----------
 
-export interface ManualMissionItem {
-  id: string;
-  name: string;
-  icon: string;
-  done: boolean;
-}
-
-export interface ManualMissionsProps {
-  items: ManualMissionItem[];
-  onToggle: (id: string) => void;
+export interface CoachViewActions {
+  buyStreakFreeze: () => void;
+  resetProgress: () => void;
+  resetAllData: () => void;
 }
 
 interface CoachViewProps {
-  onGoManual?: () => void;
   /** Abre la guía completa de la app (desde onboarding). */
   onOpenGuide?: () => void;
-  /** Misiones manuales del modo libre (v1) para mostrarlas dentro del día del coach. */
-  manualMissions?: ManualMissionsProps;
   /** Datos antiguos del modo manual, disponibles tras completar la hidratación. */
   legacySnapshot?: LegacyManualSnapshot;
+  /** Expone la instantánea del único modelo de hábitos y sus acciones compatibles. */
+  onStateChange?: (state: CoachState, actions: CoachViewActions) => void;
 }
 
-export default function CoachView({ onGoManual, onOpenGuide, manualMissions, legacySnapshot }: CoachViewProps) {
+export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }: CoachViewProps) {
   const [cs, setCs] = useState<CoachState>(loadState);
   const [objective, setObjective] = useState('');
   const [notice, setNotice] = useState<{ icon: string; text: string } | null>(null);
   const [openItem, setOpenItem] = useState<string | null>(null); // EMPEZAR expandido
+  const [habitFocusOnly, setHabitFocusOnly] = useState(false);
+  const [quickCompleteMode, setQuickCompleteMode] = useState(false);
+  const [habitCategoryFilter, setHabitCategoryFilter] = useState('all');
+  const [habitSortMode, setHabitSortMode] = useState<'schedule' | 'manual' | 'name' | 'level'>('schedule');
+  const [comboCount, setComboCount] = useState(0);
+  const [lastComboAt, setLastComboAt] = useState(0);
+  const [showCombo, setShowCombo] = useState(false);
   const [cannotItem, setCannotItem] = useState<string | null>(null); // modal NO PUEDO
   const [cannotText, setCannotText] = useState('');
   const [showIntro, setShowIntro] = useState(false);
@@ -371,9 +371,11 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
   // Importación idempotente del antiguo listado manual al modelo de hábitos del Coach.
   // Esperamos a la hidratación local/IndexedDB para no migrar sobre un estado vacío.
   useEffect(() => {
-    if (!hydrated || !legacySnapshot) return;
+    // Espera también a resolver Appwrite: si migramos antes, los hábitos legacy
+    // podrían hacer que el pull remoto creyera que ya existe un Coach local.
+    if (!hydrated || !remoteResolved || !legacySnapshot) return;
     setCs((prev) => migrateLegacyManualHabits(prev, legacySnapshot));
-  }, [hydrated, legacySnapshot]);
+  }, [hydrated, remoteResolved, legacySnapshot]);
 
   useEffect(() => {
     // Solo guardamos después de hidratar, para no machacar IDB con emptyState.
@@ -385,6 +387,38 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
     const t = setTimeout(() => { void pushRemoteState(cs); }, 500);
     return () => clearTimeout(t);
   }, [cs, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    onStateChange?.(cs, {
+      buyStreakFreeze: () => setCs((prev) => {
+        if ((prev.counters.gems ?? 0) < 50) return prev;
+        return { ...prev, counters: {
+          ...prev.counters,
+          gems: (prev.counters.gems ?? 0) - 50,
+          streakFreeze: (prev.counters.streakFreeze ?? 0) + 1,
+        } };
+      }),
+      resetProgress: () => setCs((prev) => ({
+        ...prev,
+        behaviors: prev.behaviors.map((b) => ({ ...b, currentLevel: 1 })),
+        logs: [],
+        checkins: [],
+        plans: {},
+        notes: [],
+        priorities: {},
+        counters: {
+          resilienceWins: 0, totalDone: 0, totalMinimal: 0, replans: 0,
+          consolidated: [], xp: 0, gems: 0, streakFreeze: 0,
+          legacyGamificationImported: true,
+        },
+      })),
+      resetAllData: () => setCs({
+        ...emptyState(),
+        counters: { ...emptyState().counters, legacyGamificationImported: true },
+      }),
+    });
+  }, [cs, hydrated, onStateChange]);
 
   // Pull inicial desde Appwrite: si el remoto tiene objetivos heredados o hábitos
   // autónomos y el local está vacío (porque se borró localStorage, se reinstaló la PWA o es otro dispositivo),
@@ -743,14 +777,15 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
 
   function finishItem(item: PlanItem, minutes: number) {
     const b = cs.behaviors.find((x) => x.id === item.behaviorId);
-    if (!b || !plan) return;
+    if (!b) return;
+    const dayMode = plan?.mode ?? 'normal';
     // 1) registrar
     let s = recordCompletion(cs, {
       date: today,
       behaviorId: b.id,
       minutes,
       plannedMinutes: item.minutes,
-      dayMode: plan.mode,
+      dayMode,
     });
     // 2) gamificación
     const bAfter = s.behaviors.find((x) => x.id === b.id)!;
@@ -760,11 +795,22 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
       today,
       minutes,
       item.minutes,
-      plan.mode,
+      dayMode,
     );
     const consolidated = consolidationEvent(counters, bAfter);
     const allEvents = consolidated ? [...events, consolidated] : events;
-    counters.xp = (s.counters.xp ?? 0) + allEvents.reduce((acc, e) => acc + e.xp, 0);
+    const now = Date.now();
+    const nextCombo = now - lastComboAt <= 30_000 ? comboCount + 1 : 1;
+    setComboCount(nextCombo);
+    setLastComboAt(now);
+    const baseXp = allEvents.reduce((acc, e) => acc + e.xp, 0);
+    const comboBonus = nextCombo >= 3 ? Math.floor(baseXp * 0.5) : 0;
+    if (comboBonus > 0) {
+      setShowCombo(true);
+      setTimeout(() => setShowCombo(false), 2000);
+    }
+    counters.xp = (s.counters.xp ?? 0) + baseXp + comboBonus;
+    counters.gems = (s.counters.gems ?? 0) + allEvents.reduce((acc, e) => acc + e.gems, 0);
     s = { ...s, counters };
 
     // 3) progresión (avanzar / mantener / reducir)
@@ -962,6 +1008,48 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
     setNotice({ icon: '🏁', text: 'Hábito completado. Su historial se conserva.' });
   }
 
+  function quickFinishBehavior(behavior: Behavior) {
+    const item = plan?.items.find((candidate) => candidate.behaviorId === behavior.id && candidate.status === 'pending');
+    if (item) {
+      finishItem(item, item.minutes);
+      return;
+    }
+    const def = levelDef(behavior);
+    const slot = behavior.preferredSlots[0] ?? 'morning';
+    const quickItem: PlanItem = {
+      id: `quick-${behavior.id}-${today}`,
+      behaviorId: behavior.id,
+      goalId: behavior.goalId,
+      slot,
+      startMinute: behavior.startMinute ?? SLOT_DEFAULT_MIN[slot],
+      label: behavior.name,
+      version: 'full',
+      minutes: def.minutes,
+      priority: 'optional',
+      status: 'pending',
+    };
+    finishItem(quickItem, def.minutes);
+  }
+
+  function moveBehavior(behaviorId: string, direction: 'up' | 'down') {
+    setCs((prev) => {
+      const ordered = prev.behaviors
+        .filter((behavior) => behavior.enabled && behavior.status !== 'completed')
+        .sort((a, b) => a.order - b.order);
+      const index = ordered.findIndex((behavior) => behavior.id === behaviorId);
+      const nextIndex = direction === 'up' ? index - 1 : index + 1;
+      if (index < 0 || nextIndex < 0 || nextIndex >= ordered.length) return prev;
+      [ordered[index], ordered[nextIndex]] = [ordered[nextIndex], ordered[index]];
+      const orderById = new Map(ordered.map((behavior, order) => [behavior.id, order]));
+      return {
+        ...prev,
+        behaviors: prev.behaviors.map((behavior) =>
+          orderById.has(behavior.id) ? { ...behavior, order: orderById.get(behavior.id)! } : behavior,
+        ),
+      };
+    });
+  }
+
   /** Primera hora de ejecución del día para ordenar la lista de hábitos. */
   function goalHourOf(goalId: string): number {
     const mins = cs.behaviors
@@ -977,7 +1065,18 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
       });
     return mins.length > 0 ? Math.min(...mins) : Infinity;
   }
-  const orderedGoals = [...visibleBehaviors].sort((a, b) => goalHourOf(a.id) - goalHourOf(b.id));
+  const completedBehaviorIds = new Set(cs.logs
+    .filter((log) => log.date === today && (log.kind === 'full' || log.kind === 'minimal'))
+    .map((log) => log.behaviorId));
+  const orderedGoals = [...visibleBehaviors]
+    .filter((behavior) => habitCategoryFilter === 'all' || behavior.category === habitCategoryFilter)
+    .filter((behavior) => !habitFocusOnly || !completedBehaviorIds.has(behavior.id))
+    .sort((a, b) => {
+      if (habitSortMode === 'name') return a.name.localeCompare(b.name);
+      if (habitSortMode === 'level') return b.currentLevel - a.currentLevel;
+      if (habitSortMode === 'manual') return a.order - b.order;
+      return goalHourOf(a.id) - goalHourOf(b.id) || a.order - b.order;
+    });
 
   // ---------- render por fase ----------
 
@@ -997,7 +1096,6 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
         setObjective={setObjective}
         onCreate={createObjective}
         examples={EXAMPLES}
-        onGoManual={onGoManual}
         onOpenGuide={onOpenGuide}
       />
     );
@@ -1147,39 +1245,91 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
           <h3 className="font-heading font-bold text-sm">🌱 Mis hábitos</h3>
           <span className="text-[10px] text-rpg-text-secondary">{allBehaviors.length} activos</span>
         </div>
+        <div className="grid grid-cols-2 gap-2 mb-3">
+          <select
+            value={habitCategoryFilter}
+            onChange={(event) => setHabitCategoryFilter(event.target.value)}
+            className="min-w-0 bg-black/30 border border-white/10 rounded-lg px-2 py-2 text-[10px]"
+            aria-label="Filtrar hábitos por categoría"
+          >
+            <option value="all">Todas las categorías</option>
+            <option value="movement">Movimiento</option>
+            <option value="strength">Fuerza</option>
+            <option value="mobility">Movilidad</option>
+            <option value="reading">Lectura</option>
+            <option value="learning">Aprendizaje</option>
+            <option value="mindfulness">Mente</option>
+            <option value="sleep">Sueño</option>
+            <option value="nutrition">Nutrición</option>
+            <option value="order">Orden</option>
+            <option value="productivity">Productividad</option>
+            <option value="other">Otros</option>
+          </select>
+          <select
+            value={habitSortMode}
+            onChange={(event) => setHabitSortMode(event.target.value as typeof habitSortMode)}
+            className="min-w-0 bg-black/30 border border-white/10 rounded-lg px-2 py-2 text-[10px]"
+            aria-label="Ordenar hábitos"
+          >
+            <option value="schedule">Por horario</option>
+            <option value="manual">Orden manual</option>
+            <option value="name">Por nombre</option>
+            <option value="level">Por nivel</option>
+          </select>
+          <button
+            onClick={() => setHabitFocusOnly((value) => !value)}
+            className={`py-2 rounded-lg text-[10px] font-semibold ${habitFocusOnly ? 'bg-cyan-500/20 text-cyan-300' : 'bg-white/5 text-rpg-text-secondary'}`}
+          >
+            {habitFocusOnly ? 'Mostrar todos' : 'Solo pendientes'}
+          </button>
+          <button
+            onClick={() => setQuickCompleteMode((value) => !value)}
+            className={`py-2 rounded-lg text-[10px] font-semibold ${quickCompleteMode ? 'bg-green-500/20 text-green-300' : 'bg-white/5 text-rpg-text-secondary'}`}
+          >
+            {quickCompleteMode ? 'Cerrar modo rápido' : 'Completar rápido'}
+          </button>
+        </div>
         <div className="space-y-2">
           {orderedGoals.map((b) => {
             const consolidated = cs.counters.consolidated.includes(b.id);
             const item = plan?.items.find((i) => i.behaviorId === b.id);
-            const done = item?.status === 'done_full' || item?.status === 'done_minimal';
+            const done = completedBehaviorIds.has(b.id);
             const hour = goalHourOf(b.id);
             return (
-              <button
-                key={b.id}
-                onClick={() => setDetailGoalId(b.id)}
-                className="w-full flex items-center gap-3 bg-black/20 rounded-xl px-3 py-3 text-left hover:bg-black/30 transition"
-              >
-                <span className="text-2xl">{b.icon}</span>
-                <span className="flex-1 min-w-0">
-                  <span className="block text-sm font-bold">
-                    {b.name}
-                    {consolidated && <span className="ml-1.5 text-[10px] text-green-400">🌱 consolidado</span>}
-                    {b.status === 'paused' && <span className="ml-1.5 text-[10px] text-amber-300">⏸ pausado</span>}
+              <div key={b.id} className="flex items-center gap-2 bg-black/20 rounded-xl px-2 py-2">
+                <button
+                  onClick={() => setDetailGoalId(b.id)}
+                  className="flex-1 min-w-0 flex items-center gap-3 py-1 text-left hover:bg-black/20 transition"
+                >
+                  <span className="text-2xl">{b.icon}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-bold">
+                      {b.name}
+                      {consolidated && <span className="ml-1.5 text-[10px] text-green-400">🌱 consolidado</span>}
+                      {b.status === 'paused' && <span className="ml-1.5 text-[10px] text-amber-300">⏸ pausado</span>}
+                    </span>
+                    <span className="block text-[10px] text-rpg-text-secondary truncate mt-0.5">
+                      Nivel {b.currentLevel} · {b.schedule?.type === 'weekly' ? `${b.schedule.timesPerWeek ?? 3}×/semana` : b.schedule?.type === 'days' ? 'Días seleccionados' : 'Diario'}
+                      {b.durationDays ? ` · ${b.durationDays} días` : ''}
+                      {done ? ' · ✅ hoy' : item ? ' · pendiente hoy' : ''}
+                    </span>
                   </span>
-                  <span className="block text-[10px] text-rpg-text-secondary truncate mt-0.5">
-                    Nivel {b.currentLevel} · {b.schedule?.type === 'weekly' ? `${b.schedule.timesPerWeek ?? 3}×/semana` : b.schedule?.type === 'days' ? 'Días seleccionados' : 'Diario'}
-                    {b.durationDays ? ` · ${b.durationDays} días` : ''}
-                    {done ? ' · ✅ hoy' : item ? ' · pendiente hoy' : ''}
+                  <span className="flex items-center gap-2 shrink-0">
+                    {Number.isFinite(hour) && <span className="text-[10px] px-2 py-1 rounded-full bg-white/5 text-rpg-text-secondary font-semibold">🕐 {toHHMM(hour)}</span>}
+                    <span className="text-cyan-400 text-xl font-bold">›</span>
                   </span>
-                </span>
-                <span className="flex items-center gap-2 shrink-0">
-                  {Number.isFinite(hour) && <span className="text-[10px] px-2 py-1 rounded-full bg-white/5 text-rpg-text-secondary font-semibold">🕐 {toHHMM(hour)}</span>}
-                  <span className="text-cyan-400 text-xl font-bold">›</span>
-                </span>
-              </button>
+                </button>
+                <div className="flex flex-col gap-1 shrink-0">
+                  {quickCompleteMode && !done && b.status !== 'paused' && (
+                    <button onClick={() => quickFinishBehavior(b)} className="text-[10px] px-2 py-1 rounded bg-green-500/15 text-green-300" aria-label={`Completar ${b.name}`}>✓</button>
+                  )}
+                  <button onClick={() => moveBehavior(b.id, 'up')} className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-rpg-text-secondary" aria-label={`Subir ${b.name}`}>↑</button>
+                  <button onClick={() => moveBehavior(b.id, 'down')} className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-rpg-text-secondary" aria-label={`Bajar ${b.name}`}>↓</button>
+                </div>
+              </div>
             );
           })}
-          {orderedGoals.length === 0 && <p className="text-xs text-rpg-text-secondary py-3">Aún no tienes hábitos activos. Añade el primero.</p>}
+          {orderedGoals.length === 0 && <p className="text-xs text-rpg-text-secondary py-3">No hay hábitos para este filtro. Añade uno o cambia la categoría.</p>}
         </div>
         <button
           onClick={() => setAddGoalOpen(true)}
@@ -1224,7 +1374,6 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
         streakMax={Math.max(0, ...allBehaviors.map((b) => streakDays(cs.logs, b, today)))}
         weeklyProgress={weeklyProgress}
         xp={xp}
-        manualMissions={manualMissions}
       />
 
       {/* Cierre del día: lo que no hiciste no rompe la racha */}
@@ -1406,12 +1555,13 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
 
       <p className="text-center text-[10px] text-rpg-text-secondary pb-2">
         El objetivo no cambia · se adapta el camino.
-        {onGoManual && (
-          <button onClick={onGoManual} className="underline ml-1">
-            ¿Misiones manuales? Ir a Inicio →
-          </button>
-        )}
       </p>
+
+      {showCombo && (
+        <div className="fixed bottom-44 left-1/2 -translate-x-1/2 z-[90] bg-gradient-to-r from-orange-500 to-red-500 px-5 py-2.5 rounded-full shadow-lg">
+          <span className="font-bold text-white text-sm">🔥 COMBO x{comboCount}! +50% XP</span>
+        </div>
+      )}
 
       {/* Botón de chat con el coach */}
       <button
@@ -1454,13 +1604,12 @@ interface PlanBodyProps {
   xp: number;
   /** Progreso semanal de los hábitos "x veces/semana": {behaviorId: {done, quota}}. */
   weeklyProgress?: Record<string, { done: number; quota: number }>;
-  manualMissions?: ManualMissionsProps;
   /** Solo con varios objetivos: devuelve el título del objetivo de un item. */
   goalTitleOf?: (goalId: string) => string | undefined;
 }
 
 function PlanBody(props: PlanBodyProps) {
-  const { plan, behaviors, now, openItem, setOpenItem, onFinish, onCannot, manualMissions, goalTitleOf, weeklyProgress } = props;
+  const { plan, behaviors, now, openItem, setOpenItem, onFinish, onCannot, goalTitleOf, weeklyProgress } = props;
   const goalTag = (goalId?: string) => {
     if (!goalTitleOf || !goalId) return null;
     const t = goalTitleOf(goalId);
@@ -1767,14 +1916,12 @@ function Onboarding({
   setObjective,
   onCreate,
   examples,
-  onGoManual,
   onOpenGuide,
 }: {
   objective: string;
   setObjective: (v: string) => void;
   onCreate: (raw: string) => void;
   examples: string[];
-  onGoManual?: () => void;
   onOpenGuide?: () => void;
 }) {
   return (
@@ -1822,11 +1969,6 @@ function Onboarding({
       <p className="text-center text-[10px] text-rpg-text-secondary px-6 leading-relaxed">
         🔒 Tus datos se guardan en tu dispositivo. «El objetivo no cambia · se adapta el camino».
       </p>
-      {onGoManual && (
-        <button onClick={onGoManual} className="block mx-auto text-xs text-rpg-text-secondary underline">
-          Ya tengo misiones manuales → Ir a Inicio
-        </button>
-      )}
       {onOpenGuide && (
         <button
           onClick={onOpenGuide}

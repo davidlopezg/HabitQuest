@@ -226,6 +226,9 @@ export interface CoachCounters {
   replans: number;
   consolidated: string[]; // behaviorIds consolidados
   xp: number; // XP acumulada del coach (para nivel/panel HOY)
+  gems: number; // saldo único de gemas de la app
+  streakFreeze: number; // congelaciones de racha disponibles
+  legacyGamificationImported?: boolean; // evita reimportar saldos antiguos tras gastarlos
 }
 
 /** Memoria del usuario que la app construye con el tiempo. */
