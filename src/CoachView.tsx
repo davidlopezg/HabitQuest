@@ -273,6 +273,7 @@ interface CoachViewProps {
 
 export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }: CoachViewProps) {
   const [cs, setCs] = useState<CoachState>(loadState);
+  const [activePage, setActivePage] = useState<'today' | 'habits'>('today');
   const [objective, setObjective] = useState('');
   const [notice, setNotice] = useState<{ icon: string; text: string } | null>(null);
   const [openItem, setOpenItem] = useState<string | null>(null); // EMPEZAR expandido
@@ -1199,6 +1200,16 @@ export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }
         )}
       </header>
 
+      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/20" role="tablist" aria-label="Secciones principales">
+        <button type="button" role="tab" aria-selected={activePage === 'today'} onClick={() => setActivePage('today')} className={`py-2.5 rounded-lg text-sm font-bold transition ${activePage === 'today' ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-400/40' : 'text-rpg-text-secondary'}`}>
+          ⚡ Hoy
+        </button>
+        <button type="button" role="tab" aria-selected={activePage === 'habits'} onClick={() => setActivePage('habits')} className={`py-2.5 rounded-lg text-sm font-bold transition ${activePage === 'habits' ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-400/40' : 'text-rpg-text-secondary'}`}>
+          🌱 Hábitos <span className="text-[10px] opacity-70">({allBehaviors.length})</span>
+        </button>
+      </div>
+
+      {activePage === 'today' && <>
       {/* Prioridad del día (una sola cosa) */}
       <PriorityCard
         priority={priority}
@@ -1239,6 +1250,9 @@ export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }
         </section>
       )}
 
+      </>}
+
+      {activePage === 'habits' && <>
       {/* Hábitos: unidad principal de gestión, configuración y seguimiento */}
       <section className="rpg-card p-4">
         <div className="flex items-center justify-between mb-2">
@@ -1357,6 +1371,9 @@ export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }
         onDrop={(itemId) => setCs((prev) => dropInboxItem(prev, itemId))}
       />
 
+      </>}
+
+      {activePage === 'today' && <>
       <PlanBody
         plan={plan}
         behaviors={allBehaviors}
@@ -1397,6 +1414,8 @@ export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }
           </button>
         </section>
       )}
+
+      </>}
 
       {/* Modal NO PUEDO */}
       <AnimatePresence>
