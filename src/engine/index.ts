@@ -64,6 +64,8 @@ export function emptyCounters(): CoachCounters {
     replans: 0,
     consolidated: [],
     xp: 0,
+    gems: 0,
+    streakFreeze: 0,
   };
 }
 
