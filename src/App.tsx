@@ -9,6 +9,7 @@ import {
   BarChart2,
   Award,
   User,
+  ListChecks,
   Sparkles,
   Plus,
   CheckCircle2,
@@ -354,7 +355,7 @@ export default function App() {
     setCoachActions(actions);
   }, []);
 
-  const [activeTab, setActiveTab] = useState<'coach' | 'stats' | 'quests' | 'hero'>('coach');
+  const [activeTab, setActiveTab] = useState<'today' | 'habits' | 'stats' | 'quests' | 'hero'>('today');
   const [showCelebration, setShowCelebration] = useState<{ xp: number, gems: number } | null>(null);
   const [isLevelUp, setIsLevelUp] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
@@ -1616,10 +1617,11 @@ export default function App() {
         <motion.div
           key="coach"
           initial={{ opacity: 0 }}
-          animate={{ opacity: activeTab === 'coach' ? 1 : 0 }}
-          style={{ display: activeTab === 'coach' ? 'block' : 'none' }}
+          animate={{ opacity: activeTab === 'today' || activeTab === 'habits' ? 1 : 0 }}
+          style={{ display: activeTab === 'today' || activeTab === 'habits' ? 'block' : 'none' }}
         >
           <CoachView
+            page={activeTab === 'habits' ? 'habits' : 'today'}
             onOpenGuide={() => setShowGuide(true)}
             legacySnapshot={hydrated ? userData : undefined}
             onStateChange={handleCoachStateChange}
@@ -1637,10 +1639,11 @@ export default function App() {
       </div>
 
       <nav className="fixed bottom-0 left-0 right-0 max-w-lg mx-auto h-20 bg-rpg-card/80 backdrop-blur-lg border-t border-white/5 flex items-center justify-around z-50">
-        <button onClick={() => setActiveTab('coach')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'coach' ? 'text-white' : 'text-rpg-text-secondary'}`}><Home size={20} /><span className="text-[9px]">Inicio</span></button>
-        <button onClick={() => setActiveTab('stats')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'stats' ? 'text-white' : 'text-rpg-text-secondary'}`}><BarChart2 size={20} /><span className="text-[9px]">Stats</span></button>
-        <button onClick={() => setActiveTab('quests')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'quests' ? 'text-white' : 'text-rpg-text-secondary'}`}><Award size={20} /><span className="text-[9px]">Logros</span></button>
-        <button onClick={() => setActiveTab('hero')} className={`flex flex-col items-center gap-1 px-3 py-2 ${activeTab === 'hero' ? 'text-white' : 'text-rpg-text-secondary'}`}><User size={20} /><span className="text-[9px]">Héroe</span></button>
+        <button onClick={() => setActiveTab('today')} aria-current={activeTab === 'today' ? 'page' : undefined} className={`flex flex-col items-center gap-1 px-2 py-2 ${activeTab === 'today' ? 'text-white' : 'text-rpg-text-secondary'}`}><Home size={20} /><span className="text-[9px]">Hoy</span></button>
+        <button onClick={() => setActiveTab('habits')} aria-current={activeTab === 'habits' ? 'page' : undefined} className={`flex flex-col items-center gap-1 px-2 py-2 ${activeTab === 'habits' ? 'text-white' : 'text-rpg-text-secondary'}`}><ListChecks size={20} /><span className="text-[9px]">Hábitos</span></button>
+        <button onClick={() => setActiveTab('stats')} className={`flex flex-col items-center gap-1 px-2 py-2 ${activeTab === 'stats' ? 'text-white' : 'text-rpg-text-secondary'}`}><BarChart2 size={20} /><span className="text-[9px]">Stats</span></button>
+        <button onClick={() => setActiveTab('quests')} className={`flex flex-col items-center gap-1 px-2 py-2 ${activeTab === 'quests' ? 'text-white' : 'text-rpg-text-secondary'}`}><Award size={20} /><span className="text-[9px]">Logros</span></button>
+        <button onClick={() => setActiveTab('hero')} className={`flex flex-col items-center gap-1 px-2 py-2 ${activeTab === 'hero' ? 'text-white' : 'text-rpg-text-secondary'}`}><User size={20} /><span className="text-[9px]">Héroe</span></button>
       </nav>
 
       {/* La creación y edición se realizan desde la lista única del Inicio. */}
