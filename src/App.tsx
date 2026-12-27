@@ -354,7 +354,7 @@ export default function App() {
     setCoachActions(actions);
   }, []);
 
-  const [activeTab, setActiveTab] = useState<'coach' | 'home' | 'stats' | 'quests' | 'hero'>('coach');
+  const [activeTab, setActiveTab] = useState<'coach' | 'stats' | 'quests' | 'hero'>('coach');
   const [showCelebration, setShowCelebration] = useState<{ xp: number, gems: number } | null>(null);
   const [isLevelUp, setIsLevelUp] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
