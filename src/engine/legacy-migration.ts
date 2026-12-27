@@ -15,6 +15,8 @@ export interface LegacyManualHabit {
 }
 export interface LegacyManualSnapshot {
   xp?: number;
+  gems?: number;
+  streakFreeze?: number;
   habits?: LegacyManualHabit[];
 }
 const LEGACY_ID_PREFIX = 'legacy-manual:';
@@ -32,7 +34,8 @@ export function migrateLegacyManualHabits(
   legacy: LegacyManualSnapshot | null | undefined,
   today = new Date().toISOString().slice(0, 10),
 ): CoachState {
-  if (!legacy || !Array.isArray(legacy.habits) || legacy.habits.length === 0) return state;
+  if (!legacy) return state;
+  const legacyHabits = Array.isArray(legacy.habits) ? legacy.habits : [];
   const behaviors = [...state.behaviors];
   const logs = [...state.logs];
   const existingById = new Map(behaviors.map((b) => [b.id, b]));
@@ -43,7 +46,7 @@ export function migrateLegacyManualHabits(
   }
   let addedBehaviors = 0;
   let addedLogs = 0;
-  for (const legacyHabit of legacy.habits) {
+  for (const legacyHabit of legacyHabits) {
     if (!legacyHabit || typeof legacyHabit.id !== 'string' || typeof legacyHabit.name !== 'string' || !legacyHabit.name.trim()) continue;
     const importedId = LEGACY_ID_PREFIX + legacyHabit.id;
     let behavior = existingById.get(importedId);
@@ -85,14 +88,24 @@ export function migrateLegacyManualHabits(
       .filter((date): date is string => typeof date === 'string' && VALID_DATE.test(date)));
     for (const date of dates) {
       if (logs.some((log) => log.behaviorId === behavior!.id && log.date === date)) continue;
-      const entry: BehaviorLogEntry = {
-        date, behaviorId: behavior.id, kind: 'full', minutes: 1, dayMode: 'normal', plannedMinutes: 1,
-      };
-      logs.push(entry);
+      logs.push({ date, behaviorId: behavior.id, kind: 'full', minutes: 1, dayMode: 'normal', plannedMinutes: 1 });
       addedLogs += 1;
     }
   }
-  const xp = Math.max(state.counters.xp, Math.max(0, Math.floor(legacy.xp ?? 0)));
-  if (addedBehaviors === 0 && addedLogs === 0 && xp === state.counters.xp) return state;
-  return { ...state, version: state.version, behaviors, logs, counters: { ...state.counters, xp } };
+
+  const importedGamification = !state.counters.legacyGamificationImported;
+  const xp = Math.max(state.counters.xp ?? 0, Math.max(0, Math.floor(legacy.xp ?? 0)));
+  const gems = importedGamification ? Math.max(state.counters.gems ?? 0, Math.max(0, Math.floor(legacy.gems ?? 0))) : (state.counters.gems ?? 0);
+  const streakFreeze = importedGamification ? Math.max(state.counters.streakFreeze ?? 0, Math.max(0, Math.floor(legacy.streakFreeze ?? 0))) : (state.counters.streakFreeze ?? 0);
+  if (addedBehaviors === 0 && addedLogs === 0 && xp === state.counters.xp &&
+      gems === state.counters.gems && streakFreeze === state.counters.streakFreeze &&
+      state.counters.legacyGamificationImported) return state;
+
+  return {
+    ...state,
+    version: state.version,
+    behaviors,
+    logs,
+    counters: { ...state.counters, xp, gems, streakFreeze, legacyGamificationImported: true },
+  };
 }
