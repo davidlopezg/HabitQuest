@@ -94,5 +94,5 @@ export function migrateLegacyManualHabits(
   }
   const xp = Math.max(state.counters.xp, Math.max(0, Math.floor(legacy.xp ?? 0)));
   if (addedBehaviors === 0 && addedLogs === 0 && xp === state.counters.xp) return state;
-  return { ...state, version: Math.max(state.version, 6), behaviors, logs, counters: { ...state.counters, xp } };
+  return { ...state, version: state.version, behaviors, logs, counters: { ...state.counters, xp } };
 }
