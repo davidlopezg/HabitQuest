@@ -1566,15 +1566,18 @@ export default function App() {
       <WhyPanel />
 
       <AnimatePresence>
-        {activeTab === 'coach' && (
-          <motion.div key="coach" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <CoachView
-              onOpenGuide={() => setShowGuide(true)}
-              legacySnapshot={hydrated ? userData : undefined}
-              onStateChange={handleCoachStateChange}
-            />
-          </motion.div>
-        )}
+        <motion.div
+          key="coach"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: activeTab === 'coach' ? 1 : 0 }}
+          style={{ display: activeTab === 'coach' ? 'block' : 'none' }}
+        >
+          <CoachView
+            onOpenGuide={() => setShowGuide(true)}
+            legacySnapshot={hydrated ? userData : undefined}
+            onStateChange={handleCoachStateChange}
+          />
+        </motion.div>
         {activeTab === 'stats' && <motion.div key="stats" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{renderStats()}</motion.div>}
         {activeTab === 'quests' && <motion.div key="quests" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{renderAchievements()}</motion.div>}
         {activeTab === 'hero' && <motion.div key="hero" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{renderHero()}</motion.div>}
