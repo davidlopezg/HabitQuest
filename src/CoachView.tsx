@@ -259,6 +259,7 @@ function closePreviousDays(state: CoachState, today: string): CoachState {
 export interface CoachViewActions {
   buyStreakFreeze: () => void;
   resetProgress: () => void;
+  resetAllData: () => void;
 }
 
 interface CoachViewProps {
@@ -412,6 +413,10 @@ export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }
           legacyGamificationImported: true,
         },
       })),
+      resetAllData: () => setCs({
+        ...emptyState(),
+        counters: { ...emptyState().counters, legacyGamificationImported: true },
+      }),
     });
   }, [cs, hydrated, onStateChange]);
 
