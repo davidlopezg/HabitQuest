@@ -93,6 +93,7 @@ import { aiBrief } from './services/ai/brief.ts';
 import { getAIConfig } from './services/ai/config.ts';
 import type { BehaviorLevelDef } from './engine/index.ts';
 import { migrateIndependentHabits } from './engine/habit-migration.ts';
+import { migrateLegacyManualHabits, type LegacyManualSnapshot } from './engine/legacy-migration.ts';
 
 const STORAGE_KEY = 'habitquest_coach';
 const EXAMPLES = [
@@ -273,9 +274,11 @@ interface CoachViewProps {
   onOpenGuide?: () => void;
   /** Misiones manuales del modo libre (v1) para mostrarlas dentro del día del coach. */
   manualMissions?: ManualMissionsProps;
+  /** Datos antiguos del modo manual, disponibles tras completar la hidratación. */
+  legacySnapshot?: LegacyManualSnapshot;
 }
 
-export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: CoachViewProps) {
+export default function CoachView({ onGoManual, onOpenGuide, manualMissions, legacySnapshot }: CoachViewProps) {
   const [cs, setCs] = useState<CoachState>(loadState);
   const [objective, setObjective] = useState('');
   const [notice, setNotice] = useState<{ icon: string; text: string } | null>(null);
@@ -364,6 +367,13 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions }: C
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Importación idempotente del antiguo listado manual al modelo de hábitos del Coach.
+  // Esperamos a la hidratación local/IndexedDB para no migrar sobre un estado vacío.
+  useEffect(() => {
+    if (!hydrated || !legacySnapshot) return;
+    setCs((prev) => migrateLegacyManualHabits(prev, legacySnapshot));
+  }, [hydrated, legacySnapshot]);
 
   useEffect(() => {
     // Solo guardamos después de hidratar, para no machacar IDB con emptyState.

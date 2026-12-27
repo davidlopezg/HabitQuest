@@ -36,6 +36,7 @@ export {
 
 export * from './types.ts';
 export * from './habit-migration.ts';
+export * from './legacy-migration.ts';
 export * from './habitadd.ts';
 export * from './schedule.ts';
 export * from './ritual.ts';
