@@ -363,9 +363,11 @@ export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }
   // Importación idempotente del antiguo listado manual al modelo de hábitos del Coach.
   // Esperamos a la hidratación local/IndexedDB para no migrar sobre un estado vacío.
   useEffect(() => {
-    if (!hydrated || !legacySnapshot) return;
+    // Espera también a resolver Appwrite: si migramos antes, los hábitos legacy
+    // podrían hacer que el pull remoto creyera que ya existe un Coach local.
+    if (!hydrated || !remoteResolved || !legacySnapshot) return;
     setCs((prev) => migrateLegacyManualHabits(prev, legacySnapshot));
-  }, [hydrated, legacySnapshot]);
+  }, [hydrated, remoteResolved, legacySnapshot]);
 
   useEffect(() => {
     // Solo guardamos después de hidratar, para no machacar IDB con emptyState.
