@@ -94,7 +94,7 @@ export function migrateLegacyManualHabits(
   }
 
   const importedGamification = !state.counters.legacyGamificationImported;
-  const xp = Math.max(state.counters.xp ?? 0, Math.max(0, Math.floor(legacy.xp ?? 0)));
+  const xp = importedGamification ? Math.max(state.counters.xp ?? 0, Math.max(0, Math.floor(legacy.xp ?? 0))) : (state.counters.xp ?? 0);
   const gems = importedGamification ? Math.max(state.counters.gems ?? 0, Math.max(0, Math.floor(legacy.gems ?? 0))) : (state.counters.gems ?? 0);
   const streakFreeze = importedGamification ? Math.max(state.counters.streakFreeze ?? 0, Math.max(0, Math.floor(legacy.streakFreeze ?? 0))) : (state.counters.streakFreeze ?? 0);
   if (addedBehaviors === 0 && addedLogs === 0 && xp === state.counters.xp &&
