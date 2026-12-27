@@ -855,6 +855,27 @@ export default function App() {
     coachActions?.buyStreakFreeze();
   };
 
+  const resetAllData = () => {
+    if (!confirm('¿Borrar todos los hábitos, fases, historial, conversaciones y progreso? Esta acción no se puede deshacer.')) return;
+    coachActions?.resetAllData();
+    const cleared: UserData = {
+      ...userData,
+      xp: 0,
+      gems: 0,
+      globalStreak: 0,
+      lastActiveDate: today,
+      habits: [],
+      unlockedAchievements: [],
+      streakFreeze: 0,
+      groupStreaks: { morning: 0, midday: 0, afternoon: 0, night: 0 },
+      lastGroupActivity: {},
+      dailyChallenges: [],
+    };
+    setUserData(cleared);
+    savePrimary(NS.MANUAL, cleared);
+    flushPendingWrites();
+  };
+
   const checkDailyReset = () => {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
@@ -1382,6 +1403,16 @@ export default function App() {
             <p className="text-[10px] text-rpg-text-secondary mt-1">Conserva tus hábitos y sus fases; reinicia registros, rachas y gamificación.</p>
           </div>
           <button onClick={resetAll} className="px-4 py-2 rounded-lg bg-red-500/20 text-red-400 text-sm">Reiniciar</button>
+        </div>
+      </div>
+
+      <div className="rpg-card p-4 border border-red-500/20">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-bold text-red-300">Borrar todos los hábitos y datos</p>
+            <p className="text-[10px] text-rpg-text-secondary mt-1">Elimina hábitos, fases, historial y conversaciones. Mantiene tema y perfil.</p>
+          </div>
+          <button onClick={resetAllData} className="px-3 py-2 rounded-lg bg-red-500/20 text-red-300 text-xs">Borrar todo</button>
         </div>
       </div>
 
