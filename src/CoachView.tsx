@@ -256,29 +256,21 @@ function closePreviousDays(state: CoachState, today: string): CoachState {
 
 // ---------- Componente ----------
 
-export interface ManualMissionItem {
-  id: string;
-  name: string;
-  icon: string;
-  done: boolean;
-}
-
-export interface ManualMissionsProps {
-  items: ManualMissionItem[];
-  onToggle: (id: string) => void;
+export interface CoachViewActions {
+  buyStreakFreeze: () => void;
+  resetProgress: () => void;
 }
 
 interface CoachViewProps {
-  onGoManual?: () => void;
   /** Abre la guía completa de la app (desde onboarding). */
   onOpenGuide?: () => void;
-  /** Misiones manuales del modo libre (v1) para mostrarlas dentro del día del coach. */
-  manualMissions?: ManualMissionsProps;
   /** Datos antiguos del modo manual, disponibles tras completar la hidratación. */
   legacySnapshot?: LegacyManualSnapshot;
+  /** Expone la instantánea del único modelo de hábitos y sus acciones compatibles. */
+  onStateChange?: (state: CoachState, actions: CoachViewActions) => void;
 }
 
-export default function CoachView({ onGoManual, onOpenGuide, manualMissions, legacySnapshot }: CoachViewProps) {
+export default function CoachView({ onOpenGuide, legacySnapshot, onStateChange }: CoachViewProps) {
   const [cs, setCs] = useState<CoachState>(loadState);
   const [objective, setObjective] = useState('');
   const [notice, setNotice] = useState<{ icon: string; text: string } | null>(null);
@@ -385,6 +377,34 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
     const t = setTimeout(() => { void pushRemoteState(cs); }, 500);
     return () => clearTimeout(t);
   }, [cs, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    onStateChange?.(cs, {
+      buyStreakFreeze: () => setCs((prev) => {
+        if ((prev.counters.gems ?? 0) < 50) return prev;
+        return { ...prev, counters: {
+          ...prev.counters,
+          gems: (prev.counters.gems ?? 0) - 50,
+          streakFreeze: (prev.counters.streakFreeze ?? 0) + 1,
+        } };
+      }),
+      resetProgress: () => setCs((prev) => ({
+        ...prev,
+        behaviors: prev.behaviors.map((b) => ({ ...b, currentLevel: 1 })),
+        logs: [],
+        checkins: [],
+        plans: {},
+        notes: [],
+        priorities: {},
+        counters: {
+          resilienceWins: 0, totalDone: 0, totalMinimal: 0, replans: 0,
+          consolidated: [], xp: 0, gems: 0, streakFreeze: 0,
+          legacyGamificationImported: true,
+        },
+      })),
+    });
+  }, [cs, hydrated, onStateChange]);
 
   // Pull inicial desde Appwrite: si el remoto tiene objetivos heredados o hábitos
   // autónomos y el local está vacío (porque se borró localStorage, se reinstaló la PWA o es otro dispositivo),
@@ -765,6 +785,7 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
     const consolidated = consolidationEvent(counters, bAfter);
     const allEvents = consolidated ? [...events, consolidated] : events;
     counters.xp = (s.counters.xp ?? 0) + allEvents.reduce((acc, e) => acc + e.xp, 0);
+    counters.gems = (s.counters.gems ?? 0) + allEvents.reduce((acc, e) => acc + e.gems, 0);
     s = { ...s, counters };
 
     // 3) progresión (avanzar / mantener / reducir)
@@ -997,7 +1018,6 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
         setObjective={setObjective}
         onCreate={createObjective}
         examples={EXAMPLES}
-        onGoManual={onGoManual}
         onOpenGuide={onOpenGuide}
       />
     );
@@ -1224,7 +1244,6 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
         streakMax={Math.max(0, ...allBehaviors.map((b) => streakDays(cs.logs, b, today)))}
         weeklyProgress={weeklyProgress}
         xp={xp}
-        manualMissions={manualMissions}
       />
 
       {/* Cierre del día: lo que no hiciste no rompe la racha */}
@@ -1406,11 +1425,6 @@ export default function CoachView({ onGoManual, onOpenGuide, manualMissions, leg
 
       <p className="text-center text-[10px] text-rpg-text-secondary pb-2">
         El objetivo no cambia · se adapta el camino.
-        {onGoManual && (
-          <button onClick={onGoManual} className="underline ml-1">
-            ¿Misiones manuales? Ir a Inicio →
-          </button>
-        )}
       </p>
 
       {/* Botón de chat con el coach */}
@@ -1454,13 +1468,12 @@ interface PlanBodyProps {
   xp: number;
   /** Progreso semanal de los hábitos "x veces/semana": {behaviorId: {done, quota}}. */
   weeklyProgress?: Record<string, { done: number; quota: number }>;
-  manualMissions?: ManualMissionsProps;
   /** Solo con varios objetivos: devuelve el título del objetivo de un item. */
   goalTitleOf?: (goalId: string) => string | undefined;
 }
 
 function PlanBody(props: PlanBodyProps) {
-  const { plan, behaviors, now, openItem, setOpenItem, onFinish, onCannot, manualMissions, goalTitleOf, weeklyProgress } = props;
+  const { plan, behaviors, now, openItem, setOpenItem, onFinish, onCannot, goalTitleOf, weeklyProgress } = props;
   const goalTag = (goalId?: string) => {
     if (!goalTitleOf || !goalId) return null;
     const t = goalTitleOf(goalId);
@@ -1767,14 +1780,12 @@ function Onboarding({
   setObjective,
   onCreate,
   examples,
-  onGoManual,
   onOpenGuide,
 }: {
   objective: string;
   setObjective: (v: string) => void;
   onCreate: (raw: string) => void;
   examples: string[];
-  onGoManual?: () => void;
   onOpenGuide?: () => void;
 }) {
   return (
@@ -1822,11 +1833,6 @@ function Onboarding({
       <p className="text-center text-[10px] text-rpg-text-secondary px-6 leading-relaxed">
         🔒 Tus datos se guardan en tu dispositivo. «El objetivo no cambia · se adapta el camino».
       </p>
-      {onGoManual && (
-        <button onClick={onGoManual} className="block mx-auto text-xs text-rpg-text-secondary underline">
-          Ya tengo misiones manuales → Ir a Inicio
-        </button>
-      )}
       {onOpenGuide && (
         <button
           onClick={onOpenGuide}
