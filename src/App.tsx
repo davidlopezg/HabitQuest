@@ -1570,6 +1570,7 @@ export default function App() {
             <CoachView
               onGoManual={() => setActiveTab('home')}
               onOpenGuide={() => setShowGuide(true)}
+              legacySnapshot={hydrated ? userData : undefined}
               manualMissions={{
                 items: userData.habits.map((h) => ({
                   id: h.id,
