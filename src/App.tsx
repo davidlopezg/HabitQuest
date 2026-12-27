@@ -445,6 +445,21 @@ export default function App() {
     }
     return { ...base, unlockedAchievements: [...unlocked] };
   }, [coachSnapshot, userData, today]);
+
+  // Los logros se desbloquean una sola vez y permanecen aunque después baje una racha o se gasten gemas.
+  useEffect(() => {
+    if (!coachSnapshot) return;
+    const newlyUnlocked = ACHIEVEMENTS
+      .filter((achievement) => !userData.unlockedAchievements.includes(achievement.id) && achievement.condition(displayData))
+      .map((achievement) => achievement.id);
+    if (newlyUnlocked.length === 0) return;
+    setUserData((prev) => ({
+      ...prev,
+      unlockedAchievements: [...new Set([...prev.unlockedAchievements, ...newlyUnlocked])],
+    }));
+    setTimeout(() => setShowCelebration({ xp: 0, gems: newlyUnlocked.length * 10 }), 2000);
+  }, [coachSnapshot, displayData, userData.unlockedAchievements]);
+
   const level = useMemo(() => Math.floor(displayData.xp / LEVEL_XP) + 1, [displayData.xp]);
   const currentLevelXp = useMemo(() => displayData.xp % LEVEL_XP, [displayData.xp]);
 
@@ -833,6 +848,7 @@ export default function App() {
   const resetAll = () => {
     if (!confirm('¿Reiniciar el progreso de todos tus hábitos? Se conservarán los hábitos y sus fases, pero se borrarán los registros, XP, gemas y rachas.')) return;
     coachActions?.resetProgress();
+    setUserData((prev) => ({ ...prev, unlockedAchievements: [] }));
   };
 
   const buyStreakFreeze = () => {
